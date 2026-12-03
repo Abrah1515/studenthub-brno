@@ -9,7 +9,6 @@ async function readStore() { try { return JSON.parse(await readFile(storePath, "
 
 async function dismissOverlays(page: Page) {
   const consent = page.getByTestId("cookie-consent"); if (await consent.isVisible()) await consent.getByRole("button", { name: "Odmítnout volitelné" }).click();
-  const picker = page.getByTestId("first-run-picker"); if (await picker.isVisible()) await picker.getByRole("button", { name: /Pokračovat vědomě/ }).click();
 }
 
 test.beforeAll(async () => {

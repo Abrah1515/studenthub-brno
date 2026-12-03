@@ -301,7 +301,7 @@ export function HousingExplorer({
       <PageHeading
         eyebrow={`StudentHub ${city.name}`}
         title="Bydlení"
-        description={`Nabídky a poptávky studentského bydlení v ${city.name}. Přesná adresa ani kontakty se veřejně nezobrazují.`}
+        description={`Studentské bydlení · ${city.name}. Přesná adresa ani kontakty se veřejně nezobrazují.`}
         actions={
           <Link
             className="button button-primary"
@@ -396,7 +396,6 @@ export function HousingExplorer({
             <strong>
               {visible.length} {visible.length === 1 ? "výsledek" : "výsledků"}
             </strong>
-            <span>Aktualizováno právě teď</span>
             {active > 0 && <button onClick={reset}>Vymazat filtry</button>}
           </div>
           {loadState === "loading" ? (
@@ -422,7 +421,7 @@ export function HousingExplorer({
               <p>
                 {items.length
                   ? "Upravte nebo vymažte aktivní filtry."
-                  : "Nevkládáme falešné nabídky. První skutečný inzerát může přidat přihlášený student."}
+                  : "Nabízíte pokoj nebo hledáte spolubydlení? Po přihlášení můžete přidat inzerát."}
               </p>
               {items.length ? (
                 <button className="button button-secondary" onClick={reset}>

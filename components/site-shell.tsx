@@ -16,12 +16,14 @@ import { useModalDialog } from "@/lib/use-modal-dialog";
 import { PwaInstallButton } from "@/components/pwa-install";
 import { InviteButton } from "@/components/invite-classmate";
 import { openTutorialEvent, tutorialMenuEvent, tutorialResetUiEvent } from "@/lib/tutorial";
+import { retryPendingWatcherItems } from "@/lib/watcher-client";
 import { featureFlags } from "@/lib/feature-flags";
 import { WatcherBadge } from "@/components/watcher-badge";
 import { ChatBadge } from "@/components/chat-badge";
 import { ChatDock } from "@/components/chat-dock";
 import { BrandHorizontalLogo, BrandSymbol } from "@/components/brand-logo";
 import { LegalLinks } from "@/components/legal-links";
+import { FeatureTutorial } from "@/components/feature-tutorial";
 import { CityProvider } from "@/components/city-context";
 import { isCityModuleEnabled, type CityModule } from "@/lib/cities";
 
@@ -157,6 +159,11 @@ function MobileMenu({ open, close, navigation, pathname, cityRoot, editionName, 
 }
 
 export function SiteShell({ children, cities, catalog }: { children: React.ReactNode; cities: City[]; catalog: AcademicCatalog }) {
+  useEffect(() => {
+    retryPendingWatcherItems();
+    window.addEventListener("online", retryPendingWatcherItems);
+    return () => window.removeEventListener("online", retryPendingWatcherItems);
+  }, []);
   const pathname = usePathname(); const [menuOpen, setMenuOpen] = useState(false); const [tourMenuOpen, setTourMenuOpen] = useState(false); const menuTriggerRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { const close = () => setMenuOpen(false); window.addEventListener("popstate", close); return () => window.removeEventListener("popstate", close); }, []);
   useEffect(() => { const update = (event: Event) => setTourMenuOpen(Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open)); window.addEventListener(tutorialMenuEvent, update); return () => window.removeEventListener(tutorialMenuEvent, update); }, []);
@@ -176,5 +183,5 @@ export function SiteShell({ children, cities, catalog }: { children: React.React
     {cities.length > 1 && <CitySwitcher cities={cities} pathname={pathname} />}
     <div className="main-column"><header className="topbar"><button ref={menuTriggerRef} className="icon-button mobile-only" aria-label="Otevřít nabídku" data-tour-id="menu-trigger" onClick={() => setMenuOpen(true)}><Menu size={20} /></button><div className="mobile-brand"><Brand href={cityRoot} editionName={editionName} compact tourId="brand-compact" /></div><div className="topbar-spacer" />{hasModule("chat") && <Link href={`${cityRoot}/chat`} className="icon-button mobile-chat-link" aria-label="Chat" data-tour-id="chat-navigation-compact"><MessageCircle size={23} aria-hidden="true" /><ChatBadge compact /></Link>}<ThemeToggle />{hasModule("burza") && <Link href={`${cityRoot}/burza`} className="button button-primary topbar-help" aria-label="Studentská burza" data-tour-id="marketplace-navigation-topbar"><ShoppingBag size={18} /><span>Burza</span></Link>}</header><main id="hlavni-obsah" className="content">{children}</main><footer className="footer"><LegalLinks includeCookieSettings /></footer></div>
     <nav className="bottom-nav" aria-label="Mobilní navigace">{navigation.filter((item) => [cityRoot, `${cityRoot}/kalendar`, `${cityRoot}/mista`, `${cityRoot}/komunita`, `${cityRoot}/brigady`].includes(item.href)).map((item) => <PreferenceAwareNavLink key={item.href} item={item} pathname={pathname} cityRoot={cityRoot} compact tourVariant="bottom" />)}</nav>{hasModule("partak") && <Link href={`${cityRoot}/partak`} className="floating-help" title="Hledám parťáka" aria-label="Hledám parťáka" data-tour-id="buddy-navigation-floating"><Users size={22} /><span>Hledám parťáka</span></Link>}{hasModule("chat") && !pathname.startsWith(`${cityRoot}/chat`) && <ChatDock />}
-  </div></CityProvider></AcademicCatalogProvider>;
+  </div><FeatureTutorial /></CityProvider></AcademicCatalogProvider>;
 }

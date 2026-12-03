@@ -92,7 +92,8 @@ export async function archiveExpiredCommunityEvents() {
 }
 export async function getCommunityEvents(cityId = defaultCitySlug, viewerId?: string): Promise<CommunityEvent[]> {
   noStore();
-  await archiveExpiredCommunityEvents(); const now = Date.now(); const rows = await listRecords("community_events");
+  const now = Date.now();
+  const rows = await listRecords("community_events", { city_id: cityId, status: "published" });
   let visible = rows.filter((row) => row.city_id === cityId && row.status === "published" && new Date(String(row.ends_at || row.starts_at)).getTime() >= now).sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)));
   if (viewerId && isSupabaseConfigured()) { const { data: blocks } = await createServiceClient().from("profile_blocks").select("blocked_id").eq("blocker_id", viewerId); const blocked = new Set((blocks || []).map((row) => String(row.blocked_id))); visible = visible.filter((row) => !blocked.has(String(row.author_id || ""))); }
   const identities = await publicIdentityForRows(visible.map((row) => row.author_id));

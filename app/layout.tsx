@@ -3,11 +3,8 @@ import { CookieConsent } from "@/components/cookie-consent";
 import { PwaRegister } from "@/components/pwa-register";
 import { PwaInstallProvider } from "@/components/pwa-install";
 import { InviteProvider } from "@/components/invite-classmate";
-import { FirstRunPicker } from "@/components/preference-picker";
 import { PrivacyAnalytics } from "@/components/privacy-analytics";
 import { Suspense } from "react";
-import { FeatureTutorial } from "@/components/feature-tutorial";
-import { TestModeNotice } from "@/components/test-mode-notice";
 import { SiteShell } from "@/components/site-shell";
 import { brand } from "@/lib/brand";
 import { getPublishedCities } from "@/lib/city-data";
@@ -90,10 +87,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <PwaInstallProvider>
           <InviteProvider publishedSlugs={cities.map(city=>city.slug)}>
           <SiteShell cities={cities} catalog={catalog}>{children}</SiteShell>
-          <TestModeNotice />
           <CookieConsent />
-          <FirstRunPicker cities={cities} catalog={catalog} />
-          <FeatureTutorial />
           <Suspense fallback={null}><PrivacyAnalytics /></Suspense>
           <PwaRegister />
           </InviteProvider>

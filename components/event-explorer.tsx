@@ -1,8 +1,10 @@
 "use client";
 
+import { ShareItem } from "@/components/share-item";
+
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarPlus, ChevronDown, ExternalLink, FileDown, RotateCcw, School, Search, Settings2, Share2, ShieldCheck } from "lucide-react";
+import { CalendarPlus, ChevronDown, ExternalLink, FileDown, RotateCcw, School, Search, Settings2, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AcademicEvent, StudyYear } from "@/lib/types";
 import { formatDate, formatDayNumber, formatPragueTimestamp, formatShortMonth } from "@/lib/format";
@@ -34,7 +36,6 @@ export function EventExplorer({ events, initialUniversityId = "", initialFaculty
   const [studyYear, setStudyYear] = useState<StudyYear | undefined>(initialStudyYear);
   const [showEnded, setShowEnded] = useState(searchParams.get("ended") === "1");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [shareNotice, setShareNotice] = useState("");
   const initialized = useRef(false);
   const availableUniversities = useMemo(() => universitiesForCity(cityId, catalog), [catalog, cityId]);
   const availableFaculties = useMemo(() => catalog.faculties.filter((item) => item.active && item.universityId === universityId), [catalog, universityId]);
@@ -61,7 +62,7 @@ export function EventExplorer({ events, initialUniversityId = "", initialFaculty
     return () => window.removeEventListener(calendarPreferenceRequestedEvent, applyNavigationPreference);
   }, [catalog]);
   useEffect(() => {
-    if (initialized.current) return;
+    if (initialized.current || window.location.hash || searchParams.has("q") || searchParams.has("filters")) return;
     const hasSelection = searchParams.has("university") || searchParams.has("faculty") || searchParams.has("year");
     if (!hasSelection && !preference.completed) return;
     initialized.current = true;
@@ -84,11 +85,6 @@ export function EventExplorer({ events, initialUniversityId = "", initialFaculty
   function changeQuery(value: string) { setQuery(value); replaceQuery({ q: value.trim() || undefined }); }
   function changeCategory(value: string) { setCategory(value); replaceQuery({ category: value === allCategories ? undefined : value }); }
   function changeEnded(value: boolean) { setShowEnded(value); replaceQuery({ ended: value ? "1" : undefined }); }
-  async function shareEvent(event: AcademicEvent) {
-    const url = `${window.location.origin}${pathname}?${new URLSearchParams({ ...(universityId && { university: universityId }), ...(facultyId && { faculty: facultyId }), ...(studyYear && { year: String(studyYear) }) })}#${event.id}`;
-    if (navigator.share) await navigator.share({ title: event.title, text: `${formatDate(event.start)} · ${event.school}`, url }); else await navigator.clipboard.writeText(url);
-    setShareNotice(`Odkaz na událost „${event.title}“ je připraven ke sdílení.`); window.setTimeout(() => setShareNotice(""), 3000);
-  }
 
   const scopeWithoutYear = useMemo(() => events.filter((event) => academicEventMatchesSelection(event, { universityId: universityId || undefined, facultyId: facultyId || undefined })), [events, facultyId, universityId]);
   const hasScopedYearData = scopeWithoutYear.some((event) => Boolean(event.studyYears?.length));
@@ -104,10 +100,11 @@ export function EventExplorer({ events, initialUniversityId = "", initialFaculty
     const lifecycle = eventLifecycle(event);
     const endedQuery = lifecycle === "ended" ? "&ended=1" : "";
     const itemQuery = new URLSearchParams({ ...(universityId && { university: universityId }), ...(facultyId && { faculty: facultyId }), ...(studyYear && { year: String(studyYear) }) });
+    if (lifecycle === "ended") itemQuery.set("ended", "1");
     return <article className={`result-card event-card ${event.changeState === "changed" ? "event-changed" : ""}`} key={event.id} id={event.id}>
       <time dateTime={event.start}><strong>{formatDayNumber(event.start)}</strong><span>{formatShortMonth(event.start)}</span></time>
-      <div className="result-main"><div className="result-labels"><span className="tag">{event.category}</span><span className={`tag ${lifecycle === "ongoing" ? "tag-green" : lifecycle === "upcoming" ? "tag-blue" : ""}`}>{eventLifecycleLabel(lifecycle)}</span>{event.changeState === "changed" && <span className="sponsored">AKTUALIZOVÁNO</span>}{event.changeState === "cancelled" && <span className="sponsored">ZRUŠENO</span>}</div><h2>{event.title}</h2><p>{event.description}</p>{event.previousVerifiedData && event.changeState === "changed" && <details className="event-change-detail"><summary>Co se změnilo</summary><dl><div><dt>Původně</dt><dd>{event.previousVerifiedData.starts_at ? formatDate(event.previousVerifiedData.starts_at) : event.previousVerifiedData.title || "Předchozí ověřená verze"}{event.previousVerifiedData.ends_at ? ` – ${formatDate(event.previousVerifiedData.ends_at)}` : ""}</dd></div><div><dt>Nyní</dt><dd>{formatDate(event.start)}{event.end ? ` – ${formatDate(event.end)}` : ""}</dd></div></dl></details>}<dl className="meta-list"><div><dt>Škola / fakulta</dt><dd>{event.school} · {event.faculty}</dd></div><div><dt>{lifecycle === "ongoing" ? "Probíhá do" : "Termín"}</dt><dd>{lifecycle === "ongoing" && event.end ? formatDate(event.end) : <>{formatDate(event.start)}{event.end ? ` – ${formatDate(event.end)}` : ""}</>}</dd></div><div><dt>Stav události</dt><dd>{eventLifecycleLabel(lifecycle)}</dd></div><div><dt>Naposledy ověřen zdroj</dt><dd>{formatPragueTimestamp(event.lastVerifiedAt)}</dd></div><div><dt>Čerstvost zdroje</dt><dd><span className={`tag ${freshness.tone === "fresh" ? "tag-green" : freshness.tone === "waiting" ? "tag-blue" : ""}`}>{freshness.label}</span></dd></div></dl></div>
-      <div className="card-actions"><SavedEventActions targetType="academic_event" targetId={event.id} snapshot={{ title: event.title, start: event.start, end: event.end, url: `${pathname}${itemQuery.size ? `?${itemQuery}` : ""}#${event.id}` }} />{event.sourceUrl && <a className="button button-secondary" target="_blank" rel="noopener noreferrer" href={event.sourceUrl}><ExternalLink size={16} />Oficiální zdroj</a>}<a className="button button-secondary" target="_blank" rel="noopener noreferrer" href={googleCalendarUrl(event)}><ExternalLink size={16} />Google Calendar</a><a className="button button-secondary" href={`/api/calendar/${event.id}.ics?city=${cityId}${endedQuery}`}><FileDown size={16} />Stáhnout .ics</a><button className="button button-secondary" type="button" onClick={() => shareEvent(event)}><Share2 size={16} />Sdílet</button></div>
+      <div className="result-main"><div className="result-labels"><span className="tag">{event.category}</span><span className={`tag ${lifecycle === "ongoing" ? "tag-green" : lifecycle === "upcoming" ? "tag-blue" : ""}`}>{eventLifecycleLabel(lifecycle)}</span>{event.changeState === "changed" && <span className="sponsored">AKTUALIZOVÁNO</span>}{event.changeState === "cancelled" && <span className="sponsored">ZRUŠENO</span>}</div><h2>{event.title}</h2><p>{event.school} · {event.faculty} · {lifecycle === "ongoing" && event.end ? `Končí ${formatDate(event.end)}` : formatDate(event.start)}</p><details className="event-source-detail"><summary>Podrobnosti a ověření zdroje</summary><p>{event.description}</p>{event.previousVerifiedData && event.changeState === "changed" && <details className="event-change-detail"><summary>Co se změnilo</summary><dl><div><dt>Původně</dt><dd>{event.previousVerifiedData.starts_at ? formatDate(event.previousVerifiedData.starts_at) : event.previousVerifiedData.title || "Předchozí ověřená verze"}{event.previousVerifiedData.ends_at ? ` – ${formatDate(event.previousVerifiedData.ends_at)}` : ""}</dd></div><div><dt>Nyní</dt><dd>{formatDate(event.start)}{event.end ? ` – ${formatDate(event.end)}` : ""}</dd></div></dl></details>}<dl className="meta-list"><div><dt>Škola / fakulta</dt><dd>{event.school} · {event.faculty}</dd></div><div><dt>{lifecycle === "ongoing" ? "Probíhá do" : "Termín"}</dt><dd>{lifecycle === "ongoing" && event.end ? formatDate(event.end) : <>{formatDate(event.start)}{event.end ? ` – ${formatDate(event.end)}` : ""}</>}</dd></div><div><dt>Stav události</dt><dd>{eventLifecycleLabel(lifecycle)}</dd></div><div><dt>Naposledy ověřen zdroj</dt><dd>{formatPragueTimestamp(event.lastVerifiedAt)}</dd></div><div><dt>Čerstvost zdroje</dt><dd><span className={`tag ${freshness.tone === "fresh" ? "tag-green" : freshness.tone === "waiting" ? "tag-blue" : ""}`}>{freshness.label}</span></dd></div></dl></details></div>
+      <div className="card-actions"><SavedEventActions targetType="academic_event" targetId={event.id} snapshot={{ title: event.title, start: event.start, end: event.end, url: `${pathname}${itemQuery.size ? `?${itemQuery}` : ""}#${event.id}` }} />{event.sourceUrl && <a className="button button-secondary" target="_blank" rel="noopener noreferrer" href={event.sourceUrl}><ExternalLink size={16} />Oficiální zdroj</a>}<a className="button button-secondary" target="_blank" rel="noopener noreferrer" href={googleCalendarUrl(event)}><ExternalLink size={16} />Google Calendar</a><a className="button button-secondary" href={`/api/calendar/${event.id}.ics?city=${cityId}${endedQuery}`}><FileDown size={16} />Stáhnout .ics</a><ShareItem title={event.title} href={`${pathname}${itemQuery.size ? `?${itemQuery}` : ""}#${encodeURIComponent(event.id)}`} /></div>
     </article>;
   }
   function renderEventGroup(title: string, status: EventLifecycle, items: AcademicEvent[]) {
@@ -130,7 +127,6 @@ export function EventExplorer({ events, initialUniversityId = "", initialFaculty
     <MobileFilterDialog open={filtersOpen} activeCount={activeFilterCount} onClose={() => setFiltersOpen(false)} onReset={resetFilters} controlsId="calendar-mobile-filters" applyLabel={`Zobrazit ${visibleCount} událostí`}>{filterControls}</MobileFilterDialog>
     <div className="trust-note"><ShieldCheck size={18} /><p>Stav události vychází z jejího termínu. Čerstvost zdroje zvlášť říká, kdy byl veřejný zdroj naposledy ověřen.</p></div>
     {studyYear && !hasScopedYearData && <div className="info-state" role="status">Pro tento výběr zatím zdroje nerozlišují jednotlivé ročníky. Zobrazené termíny platí společně pro všechny ročníky.</div>}
-    {shareNotice && <div className="success-message" role="status">{shareNotice}</div>}
     <div className="result-count"><strong>{visibleCount}</strong> ověřených událostí v relevantním výběru{!showEnded && partitioned.ended.length > 0 ? ` · ${partitioned.ended.length} v archivu` : ""}</div>
     <section className="result-stack" aria-live="polite">
       {visibleCount === 0 ? <div className="empty-state"><CalendarPlus size={26} /><h2>Žádný relevantní termín neodpovídá filtrům</h2><p>Ukončené události jsou dostupné po zapnutí volby „Zobrazit ukončené“.</p><button className="button button-secondary" onClick={resetFilters}>Resetovat filtry</button></div> : <>{renderEventGroup("Právě probíhá", "ongoing", partitioned.ongoing)}{renderEventGroup("Nadcházející termíny", "upcoming", partitioned.upcoming)}{showEnded && renderEventGroup("Ukončené · archiv", "ended", partitioned.ended)}</>}

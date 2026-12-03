@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /*
  * Idempotentní import ověřených veřejných akcí do „Co se děje“.
  *

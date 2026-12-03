@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 async function dismissOverlays(page: import("@playwright/test").Page) {
   const consent = page.getByTestId("cookie-consent"); if (await consent.isVisible()) { await consent.getByRole("button", { name: "Odmítnout volitelné" }).click(); await expect(consent).toBeHidden(); }
-  const picker = page.getByTestId("first-run-picker"); if (await picker.isVisible()) await picker.getByRole("button", { name: "Pokračovat vědomě bez výběru školy pro celé město Brno" }).click();
 }
 async function openDirectoryFilters(page: import("@playwright/test").Page) {
   const button = page.locator("#hlavni-obsah").getByRole("button", { name: /^Filtry/ }).first();
@@ -186,53 +185,21 @@ test("cookie souhlas je opt-in a lze jej změnit", async ({ page }) => {
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Odmítnout volitelné" }).click();
   expect(await page.evaluate(() => localStorage.getItem("studenthub-consent"))).toContain('"analytics":false');
-  const picker = page.getByTestId("first-run-picker");
-  await expect(picker).toBeVisible();
-  await picker.getByRole("button", { name: "Pokračovat vědomě bez výběru školy pro celé město Brno" }).click();
-  await page.getByTestId("tutorial-intro").getByRole("button", { name: "Rozumím" }).click();
-  await page.getByTestId("guided-tutorial").getByRole("button", { name: "Přeskočit" }).click();
   await expect(page.locator('[role="dialog"][aria-modal="true"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Nastavení cookies" }).click();
   await expect(dialog.getByText("Analytické")).toBeVisible();
 });
 
-test("cookies, onboarding, úvodní potvrzení a prohlídka se zobrazí postupně po jediném modálu", async ({ page }, testInfo) => {
+test("nová návštěva sdíleného odkazu zachová filtr a stránku", async ({ page }) => {
   await page.evaluate(() => { sessionStorage.setItem("studenthub-e2e-overlays", "manual"); localStorage.clear(); });
-  await page.reload();
-  const modals = page.locator('[role="dialog"][aria-modal="true"]');
-  await expect(modals).toHaveCount(1);
-  await expect(page.getByTestId("cookie-consent")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Přijmout vše" })).toBeFocused();
-  expect(await page.evaluate(() => document.querySelector(".app-shell")?.hasAttribute("inert"))).toBe(true);
-  await page.keyboard.press("Escape");
-  const picker = page.getByTestId("first-run-picker");
-  await expect(picker).toBeVisible();
-  await expect(modals).toHaveCount(1);
-  await expect(picker.getByLabel("Moje město")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(picker).toBeVisible();
-  await picker.getByRole("button", { name: "Pokračovat vědomě bez výběru školy pro celé město Brno" }).click();
-  const intro = page.getByTestId("tutorial-intro");
-  await expect(intro).toBeVisible();
-  await expect(modals).toHaveCount(1);
-  await expect(intro.getByRole("button", { name: "Rozumím" })).toBeFocused();
-  await expect(intro.getByRole("button")).toHaveCount(1);
-  await page.keyboard.press("Escape");
-  await expect(intro).toBeVisible();
-  await intro.getByRole("button", { name: "Rozumím" }).click();
-  const tour = page.getByTestId("guided-tutorial");
-  await expect(tour).toBeVisible();
-  await expect(tour).toHaveAttribute("data-tour-step", "welcome");
-  await expect(tour.getByText(`1 z ${testInfo.project.name === "desktop-1440" ? 19 : 20}`)).toBeVisible();
-  await expect(page.getByTestId("tour-spotlight")).toBeVisible();
-  await expect(modals).toHaveCount(1);
-  await tour.getByRole("button", { name: "Přeskočit" }).click();
-  await expect(modals).toHaveCount(0);
-  const state = await page.evaluate(() => JSON.parse(localStorage.getItem("studenthub-tutorial-state") || "null"));
-  expect(state).toMatchObject({ tutorialVersion: 3, introConfirmed: true, status: "skipped", lastCompletedStep: null });
+  await page.goto("/brno/mista?q=knihovna");
+  await page.getByTestId("cookie-consent").getByRole("button", { name: "Odmítnout volitelné" }).click();
+  await expect(page.getByLabel("Hledat místo nebo adresu")).toHaveValue("knihovna");
+  await expect(page.getByTestId("guided-tutorial")).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp("mista[?]q=knihovna$"));
 });
 
-test("existující uživatel dostane novou prohlídku a může ji znovu otevřít z menu", async ({ page }, testInfo) => {
+test("existující uživatel má volitelnou prohlídku a může ji znovu otevřít z menu", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440");
   await page.evaluate(() => {
     sessionStorage.setItem("studenthub-e2e-overlays", "manual");
@@ -243,9 +210,7 @@ test("existující uživatel dostane novou prohlídku a může ji znovu otevří
   });
   await page.reload();
   const tour = page.getByTestId("guided-tutorial");
-  await expect(tour).toHaveAttribute("data-tour-step", "welcome");
-  await expect(page.getByTestId("tutorial-intro")).toHaveCount(0);
-  await tour.getByRole("button", { name: "Přeskočit" }).click();
+  await expect(tour).toHaveCount(0);
   const guideTrigger = page.getByRole("navigation", { name: "Pomocné odkazy" }).getByRole("button", { name: "Návod" });
   await guideTrigger.click();
   await expect(tour).toHaveAttribute("data-tour-step", "welcome");

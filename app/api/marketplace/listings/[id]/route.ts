@@ -7,7 +7,7 @@ import { getCurrentAccount } from "@/lib/user-auth";
 type Context = { params: Promise<{ id: string }> };
 const privateManagementFields = new Set(["seller_id", "seller_email", "seller_email_hash", "request_fingerprint", "duplicate_fingerprint", "moderation_note"]);
 function managedItem(row: Record<string, unknown>) { return Object.fromEntries(Object.entries(row).filter(([key]) => !privateManagementFields.has(key))); }
-async function ownedItem(id: string) { const account = await getCurrentAccount(); const row = (await listRecords("marketplace_listings")).find((item) => String(item.id) === id); return account?.complete && account.accountStatus === "active" && row?.seller_id === account.id ? row : null; }
+async function ownedItem(id: string) { const account = await getCurrentAccount(); const row = (await listRecords("marketplace_listings", { id }))[0]; return account?.complete && account.accountStatus === "active" && row?.seller_id === account.id ? row : null; }
 
 export async function GET(_request: Request, context: Context) {
   const id = (await context.params).id;
@@ -15,7 +15,7 @@ export async function GET(_request: Request, context: Context) {
   if (account) {
     const row = await ownedItem(id); if (row) { const owned = (await getOwnedMarketplaceListings(account.id)).find((item) => item.id === id); return NextResponse.json({ item: { ...managedItem(row), photos: owned?.photos || [] } }, { headers: { "Cache-Control": "private, no-store" } }); }
   }
-  const item = await getPublicMarketplaceListing(id); return item ? NextResponse.json({ item }, { headers: { "Cache-Control": "public, max-age=30" } }) : NextResponse.json({ message: "Inzerát nebyl nalezen." }, { status: 404 });
+  const item = await getPublicMarketplaceListing(id, account?.id); return item ? NextResponse.json({ item }, { headers: { "Cache-Control": "private, no-store" } }) : NextResponse.json({ message: "Inzerát nebyl nalezen." }, { status: 404 });
 }
 
 export async function PATCH(request: Request, context: Context) {

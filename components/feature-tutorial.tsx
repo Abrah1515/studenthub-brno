@@ -5,11 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandSymbol } from "@/components/brand-logo";
 import { useCurrentCity } from "@/components/city-context";
-import { hasResolvedCookieConsent } from "@/components/cookie-consent";
-import { readPreference } from "@/lib/client-preferences";
 import { detectPwaInstallPlatform } from "@/lib/pwa-install";
 import {
-  emptyTutorialState,
   matchingStepAfterLayoutChange,
   openTutorialEvent,
   readTutorialState,
@@ -31,7 +28,7 @@ import { useModalDialog } from "@/lib/use-modal-dialog";
 
 export { openTutorialEvent, tutorialStorageKey, tutorialVersion };
 
-type Phase = "closed" | "intro" | "preparing" | "tour";
+type Phase = "closed" | "preparing" | "tour";
 type TargetRect = { top: number; left: number; width: number; height: number; radius: number };
 type PopoverPosition = { placement: Exclude<TutorialPlacement, "auto">; style: React.CSSProperties };
 
@@ -61,19 +58,6 @@ async function lockAvailableSteps(layout: TutorialLayout): Promise<readonly Tuto
   menu(false);
   await nextFrame();
   return available;
-}
-
-function IntroConfirmation({ confirm, cityName }: { confirm: () => void; cityName: string }) {
-  const dialogRef = useModalDialog<HTMLDivElement>(true, undefined, { closeOnEscape: false });
-  return <div ref={dialogRef} tabIndex={-1} className="tutorial-intro-layer" role="dialog" aria-modal="true" aria-labelledby="tutorial-intro-title" aria-describedby="tutorial-intro-description" data-testid="tutorial-intro" data-modal-layer>
-    <div className="tutorial-intro-card">
-      <BrandSymbol size={50} />
-      <span className="eyebrow">Nezávislý studentský projekt</span>
-      <h2 id="tutorial-intro-title">Vítej ve StudentHub {cityName}</h2>
-      <p id="tutorial-intro-description">Praktické informace a studentské služby na jednom místě. Nejde o oficiální aplikaci žádné univerzity.</p>
-      <button type="button" className="button button-primary" data-autofocus onClick={confirm}>Rozumím</button>
-    </div>
-  </div>;
 }
 
 function PreparingTutorial() {
@@ -467,8 +451,13 @@ export function FeatureTutorial() {
   const [phase, setPhase] = useState<Phase>("closed");
   const [resumeAfterStepId, setResumeAfterStepId] = useState<string | null>(null);
 
+  const returnTo = useRef<string | null>(null);
   const beginTour = useCallback((fromStart = false) => {
     const state = readTutorialState();
+    if (fromStart) {
+      returnTo.current = window.location.pathname + window.location.search + window.location.hash;
+      sessionStorage.setItem("studenthub-active-tour", returnTo.current);
+    }
     const resumeAfter = fromStart ? null : state.lastCompletedStep;
     saveTutorialState({ ...state, tutorialVersion, introConfirmed: true, status: "in_progress", lastCompletedStep: resumeAfter });
     window.dispatchEvent(new Event(tutorialResetUiEvent));
@@ -492,36 +481,29 @@ export function FeatureTutorial() {
   }, [beginTour, cityRoot, pathname]);
 
   useEffect(() => {
-    if (!isCityPath(pathname, cityRoot) || phase !== "closed") return;
-    let timer = 0;
-    const tryOpen = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (!hasResolvedCookieConsent() || !readPreference().completed || document.querySelector('[aria-modal="true"]')) { timer = window.setTimeout(tryOpen, 250); return; }
-        const state = readTutorialState();
-        if (state.status === "completed" || state.status === "skipped") return;
-        if (!state.introConfirmed) setPhase("intro");
-        else beginTour(false);
-      }, 180);
-    };
-    window.addEventListener("studenthub-preference-changed", tryOpen); window.addEventListener("studenthub-consent-changed", tryOpen); tryOpen();
-    return () => { window.clearTimeout(timer); window.removeEventListener("studenthub-preference-changed", tryOpen); window.removeEventListener("studenthub-consent-changed", tryOpen); };
+    if (phase !== "closed" || pathname !== cityRoot || location.search || location.hash) return;
+    const from = sessionStorage.getItem("studenthub-active-tour");
+    if (from && isCityPath(from.split(/[?#]/)[0], cityRoot) && readTutorialState().status === "in_progress") {
+      returnTo.current = from;
+      beginTour(false);
+    }
   }, [beginTour, cityRoot, pathname, phase]);
-
-  const confirmIntro = useCallback(() => {
-    saveTutorialState({ ...emptyTutorialState, introConfirmed: true, status: "in_progress" });
-    beginTour(true);
-  }, [beginTour]);
 
   const closeTour = useCallback((step: TutorialStep, status: "skipped" | "completed") => {
     const state = readTutorialState();
     saveTutorialState({ ...state, tutorialVersion, introConfirmed: true, status, lastCompletedStep: status === "completed" ? step.id : state.lastCompletedStep });
     menu(false);
     setPhase("closed");
+    const previous = returnTo.current;
+    returnTo.current = null;
+    sessionStorage.removeItem("studenthub-active-tour");
+    if (previous && previous !== window.location.pathname + window.location.search + window.location.hash) window.location.replace(previous);
   }, []);
 
-  if (phase === "intro") return <IntroConfirmation confirm={confirmIntro} cityName={city.name} />;
+  const finish = useCallback((step: TutorialStep) => closeTour(step, "completed"), [closeTour]);
+  const skip = useCallback((step: TutorialStep) => closeTour(step, "skipped"), [closeTour]);
+
   if (phase === "preparing") return <PreparingTutorial />;
-  if (phase === "tour") return <GuidedTour resumeAfterStepId={resumeAfterStepId} finish={(step) => closeTour(step, "completed")} skip={(step) => closeTour(step, "skipped")} />;
+  if (phase === "tour") return <GuidedTour resumeAfterStepId={resumeAfterStepId} finish={finish} skip={skip} />;
   return null;
 }

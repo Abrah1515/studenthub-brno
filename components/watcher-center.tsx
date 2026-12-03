@@ -11,17 +11,18 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCurrentCity } from "@/components/city-context";
 import {
   readSavedEvents,
   savedEventsChanged,
-  writeSavedEvent,
   type LocalSavedItem,
 } from "@/lib/saved-events";
 import {
   fetchWatcherState,
+  hasPendingWatcherItem,
   invalidateWatcherState,
+  saveWatcherItem,
 } from "@/lib/watcher-client";
 
 type NotificationItem = {
@@ -64,7 +65,9 @@ export function WatcherCenter() {
   const [pushBusy, setPushBusy] = useState(false);
   const [mutedCategories, setMutedCategories] = useState<string[]>([]);
   const [muteBusy, setMuteBusy] = useState(false);
+  const latestLoad = useRef(0);
   const load = useCallback(async (force = false) => {
+    const sequence = ++latestLoad.current;
     const local = readSavedEvents().map((item) => ({
       ...item,
       id: `${item.targetType}:${item.targetId}`,
@@ -72,8 +75,9 @@ export function WatcherCenter() {
     }));
     setItems(local);
     const payload = await fetchWatcherState(force);
+    if (sequence !== latestLoad.current) return;
     if (payload) {
-      const serverItems = payload.items as ServerItem[];
+      const serverItems = (payload.items as ServerItem[]).filter(item => !hasPendingWatcherItem(item));
       const serverKeys = new Set(
         serverItems.map((item) => `${item.targetType}:${item.targetId}`),
       );
@@ -118,7 +122,7 @@ export function WatcherCenter() {
     >,
   ) {
     const next = { ...item, ...changes };
-    writeSavedEvent(next);
+    const saved = saveWatcherItem(next);
     setItems((current) =>
       current
         .map((entry) =>
@@ -129,19 +133,7 @@ export function WatcherCenter() {
         )
         .filter((entry) => entry.favorite || entry.watched),
     );
-    await fetch("/api/watcher", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        targetType: item.targetType,
-        targetId: item.targetId,
-        favorite: next.favorite,
-        watched: next.watched,
-        reminderDays: next.reminderDays,
-        snapshot: next.snapshot,
-      }),
-    }).catch(() => null);
-    invalidateWatcherState();
+    if (await saved === "pending") setMessage("Změna je uložená v zařízení. Po připojení ji odešleme.");
   }
   async function enablePush() {
     setPushBusy(true);

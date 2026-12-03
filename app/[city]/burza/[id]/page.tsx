@@ -2,8 +2,27 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MarketplaceDetail } from "@/components/marketplace-detail";
 import { getPublishedCityModule } from "@/lib/city-data";
-import { getPublicMarketplaceListings, marketplaceEmailConfigured } from "@/lib/marketplace-server";
+import { getPublicMarketplaceListing } from "@/lib/marketplace-server";
 import { getCurrentAccount } from "@/lib/user-auth";
+import { cache } from "react";
+
 type Props = { params: Promise<{ city: string; id: string }> };
-export async function generateMetadata({ params }: Props): Promise<Metadata> { const values = await params; const city = await getPublishedCityModule(values.city,"marketplace"); const item = city ? (await getPublicMarketplaceListings(city.id)).find((entry)=>entry.id===values.id)||null : null; if (!city || !item) notFound(); return { title: `${item.title} · Studentská burza`, description: item.shortDescription, alternates: { canonical: `/${city.slug}/burza/${item.id}` } }; }
-export default async function MarketplaceDetailPage({ params }: Props) { const values = await params; const city = await getPublishedCityModule(values.city,"marketplace"); const viewer = await getCurrentAccount(); const item = city ? (await getPublicMarketplaceListings(city.id, viewer?.id)).find((entry) => entry.id === values.id) || null : null; if (!city || !item) notFound(); return <MarketplaceDetail item={item} citySlug={city.slug} emailReady={marketplaceEmailConfigured() || process.env.DEMO_MODE === "true"} />; }
+const readDetail = cache(async (slug: string, id: string) => {
+  const city = await getPublishedCityModule(slug, "marketplace");
+  if (!city) notFound();
+  const viewer = await getCurrentAccount();
+  const item = await getPublicMarketplaceListing(id, viewer?.id, city.id);
+  if (!item) notFound();
+  return { city, item };
+});
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { city: slug, id } = await params;
+  const { city, item } = await readDetail(slug, id);
+  return { title: `${item.title} · Studentská burza`, description: item.shortDescription, alternates: { canonical: `/${city.slug}/burza/${item.id}` } };
+}
+export default async function MarketplaceDetailPage({ params }: Props) {
+  const { city: slug, id } = await params;
+  const { city, item } = await readDetail(slug, id);
+  return <MarketplaceDetail item={item} citySlug={city.slug} />;
+}

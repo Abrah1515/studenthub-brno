@@ -64,6 +64,8 @@ test("pevné pořadí všech kroků se třikrát zopakuje na telefonu, tabletu i
   const configured = configFor(testInfo);
   await prepareTour(page);
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   for (let run = 0; run < 3; run += 1) {
     if (run > 0) await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
     for (let index = 0; index < configured.length; index += 1) {
@@ -88,6 +90,8 @@ test("Zpět zachová přesné opačné pořadí přes hranice navigačních obla
   const configured = configFor(testInfo);
   await prepareTour(page);
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   const tour = page.getByTestId("guided-tutorial");
   if (testInfo.project.name === "mobile-390") {
     await advanceTo(page, "chat");
@@ -141,6 +145,8 @@ test("změna breakpointu zachová funkci nebo zvolí nejbližší následující
   test.skip(testInfo.project.name !== "mobile-390");
   await prepareTour(page);
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   const tour = page.getByTestId("guided-tutorial");
   await advanceTo(page, "marketplace");
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -160,6 +166,8 @@ test("obnovení stránky pokračuje za posledním dokončeným krokem", async ({
   test.skip(testInfo.project.name !== "desktop-1440");
   await prepareTour(page);
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   const tour = page.getByTestId("guided-tutorial");
   await advanceTo(page, "calendar");
   await tour.getByRole("button", { name: "Další" }).click();
@@ -188,15 +196,13 @@ test("ruční spuštění zavře chat a instalační dialog, vrátí Přehled na
   await tour.getByRole("button", { name: "Přeskočit" }).click();
 });
 
-test("úvodní potvrzení je povinné, desktopové šipky fungují a psaní je neaktivuje", async ({ page }, testInfo) => {
+test("dobrovolný návod podporuje šipky a psaní je neaktivuje", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440");
   await prepareTour(page, { tutorialVersion: 3, introConfirmed: false, status: "not_started", lastCompletedStep: null });
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
-  const intro = page.getByTestId("tutorial-intro");
-  await expect(intro).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(intro).toBeVisible();
-  await intro.getByRole("button", { name: "Rozumím" }).click();
+  await expect(page.getByTestId("guided-tutorial")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   const tour = await waitForStep(page, "welcome");
   await tour.locator(".tutorial-popover").evaluate((element) => {
     const input = document.createElement("input"); input.setAttribute("aria-label", "Test psaní"); element.append(input); input.focus();
@@ -218,6 +224,8 @@ test("spotlight se plynule přesune, nebliká a rychlé kliknutí nespustí dal�
   test.skip(testInfo.project.name !== "mobile-390");
   await prepareTour(page);
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   const tour = await waitForStep(page, "welcome");
   const rect = () => page.getByTestId("tour-spotlight").evaluate((element) => {
     const value = element.getBoundingClientRect();
@@ -271,6 +279,8 @@ test("mobilní menu se otevře před zvýrazněním a roluje nezávisle na strá
   test.setTimeout(60_000);
   await prepareTour(page);
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   const tour = await waitForStep(page, "welcome");
   await advanceTo(page, "menu");
   await waitForStep(page, "menu");
@@ -296,6 +306,8 @@ test("omezený pohyb vypne přesun a animovaný scroll, ale zachová krátké pr
   await page.emulateMedia({ reducedMotion: "reduce" });
   await prepareTour(page);
   await page.goto("/brno", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("html")).toHaveAttribute("data-chat-dock-ready", "true");
+  await page.evaluate((eventName) => window.dispatchEvent(new Event(eventName)), openTutorialEvent);
   const tour = await waitForStep(page, "welcome");
   expect(await page.getByTestId("tour-spotlight").evaluate((element) => getComputedStyle(element).transitionDuration)).toBe("0s");
   expect(await page.locator(".tutorial-popover-content").evaluate((element) => getComputedStyle(element).transitionDuration)).toContain("0.06s");

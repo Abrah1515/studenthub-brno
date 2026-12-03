@@ -1,5 +1,7 @@
 "use client";
 
+import { ShareItem } from "@/components/share-item";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Check,
@@ -16,7 +18,6 @@ import {
   Plus,
   Search,
   Send,
-  Share2,
   ShieldCheck,
   Sparkles,
   ThumbsUp,
@@ -130,6 +131,7 @@ export function CommunityFeed({ places }: { places: PlaceOption[] }) {
   const catalog = useAcademicCatalog();
   const preference = useStudentPreference(catalog);
   const search = useSearchParams();
+  const sharedPost = search.get("post");
   const preferenceApplied = useRef(false);
   const [items, setItems] = useState<CommunityPost[]>([]);
   const [viewer, setViewer] = useState<Viewer>({
@@ -159,7 +161,7 @@ export function CommunityFeed({ places }: { places: PlaceOption[] }) {
   useEffect(() => {
     if (preferenceApplied.current || (!preference.completed && !search.has("university") && !search.has("faculty") && search.get("filters") !== "all")) return;
     preferenceApplied.current = true;
-    const resolved = resolveSchoolFiltersForCity(preference, city.id, { university: search.get("university"), faculty: search.get("faculty"), explicitUniversity: search.has("university"), explicitFaculty: search.has("faculty"), reset: search.get("filters") === "all" }, catalog);
+    const resolved = resolveSchoolFiltersForCity(preference, city.id, { university: search.get("university"), faculty: search.get("faculty"), explicitUniversity: search.has("university"), explicitFaculty: search.has("faculty"), reset: search.has("post") || search.get("filters") === "all" }, catalog);
     setUniversity(resolved.universityId);
     setFaculty(resolved.facultyId);
   }, [catalog, city.id, preference, search]);
@@ -173,6 +175,7 @@ export function CommunityFeed({ places }: { places: PlaceOption[] }) {
         sort,
         ...(mine ? { scope: "mine" } : {}),
       });
+      if (sharedPost && !mine) params.set("post", sharedPost);
       if (category) params.set("category", category);
       if (university) params.set("university", university);
       if (faculty) params.set("faculty", faculty);
@@ -200,7 +203,7 @@ export function CommunityFeed({ places }: { places: PlaceOption[] }) {
               ?.scrollIntoView({ block: "center" });
         }, 50);
     },
-    [category, city.id, faculty, mine, query, sort, university],
+    [category, city.id, faculty, mine, query, sort, university, sharedPost],
   );
   useEffect(() => {
     load();
@@ -460,6 +463,7 @@ export function CommunityFeed({ places }: { places: PlaceOption[] }) {
           </div>
         )}
       </div>
+      {sharedPost && <Link className="button button-secondary" href={`/${city.slug}/komunita`}>Zpět na všechny příspěvky</Link>}
       {nextPage && !loading && (
         <button
           className="button button-secondary community-load-more"
@@ -1131,21 +1135,6 @@ function CommunityPostItem({
     }
     onRemove(post.id);
   }
-  async function share() {
-    const url = `${location.origin}/komunita?post=${post.id}`;
-    if (navigator.share)
-      await navigator
-        .share({
-          title: "Studentská komunita",
-          text: post.body.slice(0, 100),
-          url,
-        })
-        .catch(() => undefined);
-    else {
-      await navigator.clipboard.writeText(url);
-      setActionError("Odkaz byl zkopírován.");
-    }
-  }
   async function removeComment(id: string) {
     if (!window.confirm("Odstranit vlastní komentář?")) return;
     const response = await fetch(`/api/community/comments/${id}`, {
@@ -1276,10 +1265,7 @@ function CommunityPostItem({
           <span>Komentáře</span>
           <strong>{post.commentCount}</strong>
         </button>
-        <button onClick={share} title="Sdílet příspěvek">
-          <Share2 size={17} />
-          <span>Sdílet</span>
-        </button>
+        <ShareItem title="Studentská komunita" href={`?post=${encodeURIComponent(post.id)}`} className="" />
         {post.owned ? (
           <>
             <button

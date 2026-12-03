@@ -1,5 +1,7 @@
 "use client";
 
+import { ShareItem } from "@/components/share-item";
+
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -35,7 +37,7 @@ const reportLabels = {
   harassment: "Obtěžování",
   other: "Jiný problém",
 } as const;
-export function HousingDetail({ item }: { item: HousingListing }) {
+export function HousingDetail({ item, canShare }: { item: HousingListing; canShare: boolean }) {
   const city = useCurrentCity();
   const [photo, setPhoto] = useState(0);
   const [viewer, setViewer] = useState<
@@ -174,6 +176,7 @@ export function HousingDetail({ item }: { item: HousingListing }) {
           </dl>
           <ProfileIdentity author={item.author} />
           <div className="housing-detail-actions">
+            {canShare && <ShareItem title={item.title} href={`/${city.slug}/bydleni/${encodeURIComponent(item.id)}`} />}
             {item.owned ? (
               <Link className="button button-primary" href={`/${city.slug}/bydleni/moje`}>
                 Spravovat inzerát

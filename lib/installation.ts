@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash, randomBytes } from "node:crypto";
-import { insertRecord, listRecords, updateRecord } from "@/lib/data-store";
+import { insertUniqueRecord, listRecords, updateRecord } from "@/lib/data-store";
 
 export const installationCookieName = "sh_installation";
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -29,7 +29,7 @@ export const installationCookieOptions = {
 
 export async function ensureInstallation(request: Request, preference?: { cityId?: string; universityId?: string | null; facultyId?: string | null; studyYear?: number | null }) {
   const identity = installationIdentity(request);
-  const rows = await listRecords("anonymous_installations");
+  const rows = await listRecords("anonymous_installations", { token_hash: identity.hash });
   let row = rows.find((item) => item.token_hash === identity.hash);
   const changes = {
     last_seen_at: new Date().toISOString(),
@@ -38,9 +38,14 @@ export async function ensureInstallation(request: Request, preference?: { cityId
     ...(preference && "facultyId" in preference ? { faculty_id: preference.facultyId || null } : {}),
     ...(preference && "studyYear" in preference ? { study_year: preference.studyYear || null } : {}),
   };
-  if (row) row = await updateRecord("anonymous_installations", String(row.id), changes);
-  else row = await insertRecord("anonymous_installations", { token_hash: identity.hash, city_id: preference?.cityId || "brno", university_id: preference?.universityId || null, faculty_id: preference?.facultyId || null, study_year: preference?.studyYear || null, ...changes });
-  return { identity, row };
+  if (!row) {
+    const key = { token_hash: identity.hash };
+    const created = await insertUniqueRecord("anonymous_installations", key, { city_id: "brno", ...changes });
+    if (created) return { identity, row: created };
+    row = (await listRecords("anonymous_installations", key))[0];
+    if (!row) throw new Error("Instalaci se nepodařilo načíst.");
+  }
+  return { identity, row: await updateRecord("anonymous_installations", String(row.id), changes) };
 }
 
 export function installationCookie(response: { cookies: { set: (name: string, value: string, options: typeof installationCookieOptions) => void } }, identity: ReturnType<typeof installationIdentity>) {

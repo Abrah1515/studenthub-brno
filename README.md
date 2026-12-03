@@ -1,13 +1,13 @@
 # StudentHub
 
-Nezávislá studentská platforma s hlavní adresou `https://studenthubapp.cz`. Kořenová stránka slouží k výběru města; jedinou aktivní edicí je nyní StudentHub Brno pod `/brno`. Brněnská PWA spojuje ověřené veřejné akademické termíny, užitečná místa, brigády, Studentskou burzu, hledání parťáků a Studentskou komunitu. Není oficiální službou žádné univerzity a nepřihlašuje se do školních informačních systémů.
+Nezávislá studentská platforma s hlavní adresou `https://studenthubapp.cz`. Kořenová stránka slouží k výběru města; dostupné edice určuje konfigurace publikovaných měst. Brněnská edice je na `/brno`. Brněnská PWA spojuje ověřené veřejné akademické termíny, užitečná místa, brigády, Studentskou burzu, hledání parťáků a Studentskou komunitu. Není oficiální službou žádné univerzity a nepřihlašuje se do školních informačních systémů.
 
 ## Co aplikace obsahuje
 
 - personalizovaný dashboard bez registrace pro MUNI, VUT, MENDELU, VETUNI a JAMU;
 - 27 fakult a městské routy `/brno`, `/brno/kalendar`, `/brno/mista`, `/brno/brigady`, `/brno/burza` a `/brno/skoly/<škola>`; původní URL bezpečně přesměrovávají a vypnutá `/brno/nabidky` vede na přehled;
 - fakultní kalendář s validovanými URL parametry (`?university=muni&faculty=muni-fi&year=2`), volitelným ročníkem 1–6, sjednocením univerzitních a fakultních termínů, odkazem na zdroj, sdílením, Google Calendar a korektním `.ics` exportem;
-- povinný sekvenční onboarding města/školy/fakulty bez registrace, vědomé pokračování pro celé město a aktuální studijní kontext pod značkou v desktopové i mobilní navigaci;
+- dobrovolný výběr města, školy, fakulty a ročníku v nastavení;
 - Leaflet/OpenStreetMap mapu i plně použitelný seznam ověřených míst ve 12 kategoriích; přihlášené dokončené profily mohou poslat komunitní návrh s bodem, zdrojem a fotografiemi ke schválení a přidávat moderované zkušenosti bez hvězdiček;
 - brigády s moderací, expirací a označením zvýraznění; modul nabídek zůstává v kódu a databázi, ale ve veřejném webu je výchozím produkčním příznakem vypnutý;
 - dobrovolný jednotný účet přes Supabase Auth s potvrzeným e-mailem a heslem a bezpečným opětovným odesláním potvrzení; nastavení školy a profilu je na `/brno/nastaveni`, veřejné profily `/brno/profil/<jméno>` a adresář `/brno/profily`; prohlížení, onboarding, mapa, kalendář, oblíbené a Hlídač fungují bez účtu;

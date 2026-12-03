@@ -23,6 +23,11 @@ export async function GET(request: Request) {
   if (mine && !viewer) return NextResponse.json({ message: "Pro zobrazení vlastních příspěvků se přihlaste." }, { status: 401 });
   let query = client.from("community_posts").select("*", { count: "exact" }).eq("city_id", cityId);
   query = mine ? query.eq("author_id", viewer!.id).neq("status", "deleted") : query.eq("status", "active");
+  const post = source.searchParams.get("post");
+  if (post) {
+    if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(post)) return NextResponse.json({ message: "Neplatný odkaz na příspěvek." }, { status: 400 });
+    query = query.eq("id", post);
+  }
   const requestedCategory = source.searchParams.get("category"); const category = communityCategories.includes(requestedCategory as (typeof communityCategories)[number]) ? requestedCategory : null; const university = safeScope(source.searchParams.get("university")); const faculty = safeScope(source.searchParams.get("faculty")); const search = cleanCommunityText(source.searchParams.get("q") || "");
   if (category) query = query.eq("category", category);
   if (faculty && university) query = query.or(`university_id.is.null,and(university_id.eq.${university},faculty_id.is.null),faculty_id.eq.${faculty}`); else if (university) query = query.or(`university_id.is.null,university_id.eq.${university}`);

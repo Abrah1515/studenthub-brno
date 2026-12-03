@@ -26,7 +26,7 @@ export async function GET(_request: Request, context: Context) {
   const item = await getPublicHousingListing(id, account?.id);
   if (!item) return NextResponse.json({ message: "Inzerát nebyl nalezen." }, { status: 404 });
   await client.rpc("increment_housing_view", { target_listing: id });
-  return NextResponse.json({ item }, { headers: { "Cache-Control": "public, max-age=30" } });
+  return NextResponse.json({ item }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 async function owned(id: string) {

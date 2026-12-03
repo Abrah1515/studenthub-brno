@@ -1,8 +1,4 @@
 "use client";
-import {
-  shouldShowTestModeNotice,
-  testModeNoticeDismissedEvent,
-} from "@/lib/test-mode-notice";
 import { Cookie, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useModalDialog } from "@/lib/use-modal-dialog";
@@ -35,13 +31,6 @@ export function CookieConsent() {
  
  useEffect(() => {
   const initializeConsent = () => {
-    // Úplně první návštěva:
-    // nejdřív musí proběhnout informace o testovacím provozu.
-    if (shouldShowTestModeNotice()) {
-      setOpen(false);
-      return;
-    }
-
     const saved = localStorage.getItem("studenthub-consent");
 
     if (saved) {
@@ -70,10 +59,6 @@ export function CookieConsent() {
     settingsHandler,
   );
 
-  window.addEventListener(
-    testModeNoticeDismissedEvent,
-    initializeConsent,
-  );
 
   return () => {
     window.removeEventListener(
@@ -81,10 +66,6 @@ export function CookieConsent() {
       settingsHandler,
     );
 
-    window.removeEventListener(
-      testModeNoticeDismissedEvent,
-      initializeConsent,
-    );
   };
 }, []);
 

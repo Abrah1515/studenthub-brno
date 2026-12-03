@@ -19,6 +19,6 @@ export function CookieSettingsButton({ className }: { className?: string }) {
 export function LegalNotice({ account = false, privacyOnly = false }: { account?: boolean; privacyOnly?: boolean }) {
   return <p className="legal-notice">
     {account ? "Registrací potvrzujete, že je vám alespoň 15 let a že jste se seznámili s " : privacyOnly ? "Odesláním předáte údaje podle " : "Zveřejněním obsahu potvrzujete soulad s "}
-    {privacyOnly ? <Link href="/soukromi">ochranou osobních údajů</Link> : <><Link href="/podminky">Podmínkami a pravidly</Link> a <Link href="/soukromi">ochranou osobních údajů</Link></>}.
+    {privacyOnly ? <Link href="/soukromi">zásad ochrany osobních údajů</Link> : <><Link href="/podminky">Podmínkami a pravidly</Link> a <Link href="/soukromi">ochranou osobních údajů</Link></>}.
   </p>;
 }

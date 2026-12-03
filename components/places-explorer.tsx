@@ -1,5 +1,7 @@
 "use client";
 
+import { ShareItem } from "@/components/share-item";
+
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -235,6 +237,7 @@ function PlacesMap({
   const locationLayerRef = useRef<import("leaflet").LayerGroup | null>(null);
   const markerRefs = useRef(new Map<string, import("leaflet").Marker>());
   const [zoom, setZoom] = useState(city.mapZoom);
+  const [markerRevision, setMarkerRevision] = useState(0);
   const selectedRef = useRef(selectedId);
   const focusedSelectionRef = useRef<string | null>(null);
   const selectRef = useRef(onSelect);
@@ -390,6 +393,7 @@ function PlacesMap({
               : `Přiblížit ${utilityLabels[group.category].toLowerCase()}`,
           );
       }
+      setMarkerRevision(revision => revision + 1);
     });
     return () => {
       active = false;
@@ -444,14 +448,14 @@ function PlacesMap({
     }
     const marker = markerRefs.current.get(selectedId);
     const map = mapRef.current;
-    if (!marker || !map) return;
+    if (!selectedPlace || !map) return;
     const targetZoom =
       selectedCategoryCode && isUtilityCategory(selectedCategoryCode)
         ? utilityMinimumIndividualZoom[selectedCategoryCode]
         : 15;
     if (focusedSelectionRef.current !== selectedId) {
       focusedSelectionRef.current = selectedId;
-      const target = marker.getLatLng();
+      const target = { lat: selectedPlace.lat, lng: selectedPlace.lng };
       const nextZoom = Math.max(map.getZoom(), targetZoom);
       const alreadyFocused =
         map.distance(map.getCenter(), target) < 2 && map.getZoom() === nextZoom;
@@ -460,8 +464,8 @@ function PlacesMap({
         map.flyTo(target, nextZoom, { duration: 0.35 });
       }
     }
-    if (!marker.isPopupOpen()) marker.openPopup();
-  }, [selectedCategoryCode, selectedId]);
+    if (marker && !marker.isPopupOpen()) marker.openPopup();
+  }, [markerRevision, selectedPlace, selectedCategoryCode, selectedId]);
 
   useEffect(
     () => () => {
@@ -565,7 +569,45 @@ export function PlacesExplorer({
   )
     ? search.get("university")!
     : "";
-  const showAll = search.get("filters") === "all";
+  const [linkedPlace, setLinkedPlace] = useState("");
+  const [linkedItem, setLinkedItem] = useState<Place | null>(null);
+  const [linkMessage, setLinkMessage] = useState("");
+  useEffect(() => {
+    const open = () => {
+      const id = window.location.hash.slice(1);
+      setLinkedPlace(id);
+      setLinkedItem(null);
+      setLinkMessage("");
+    };
+    open(); window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, []);
+  useEffect(() => {
+    if (!linkedPlace || !layersHydrated) return;
+    const controller = new AbortController();
+    function reveal(place: Place) {
+      const code = placeCategoryCode(place);
+      const layer = isUtilityCategory(code) ? code : "main";
+      setLayers(current => current[layer] ? current : { ...current, [layer]: true });
+      setLinkedItem(place);
+      setSelected(place.id);
+    }
+    const local = items.find(place => place.id === linkedPlace);
+    if (local) reveal(local);
+    else if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(linkedPlace)) {
+      const params = new URLSearchParams({ city: city.id, id: linkedPlace });
+      fetch(`/api/places/map?${params}`, { signal: controller.signal }).then(async response => {
+        if (!response.ok) throw new Error(response.status === 404 ? "Sdílené místo už není veřejně dostupné." : "Sdílené místo se nepodařilo načíst. Zkuste obnovit stránku.");
+        const { item } = await response.json() as { item: Place };
+        if (!controller.signal.aborted) reveal(item);
+      }).catch(error => { if (!controller.signal.aborted) setLinkMessage(error.message); });
+    }
+    return () => controller.abort();
+  }, [city.id, items, layersHydrated, linkedPlace]);
+  useEffect(() => {
+    if (linkedItem && selected === linkedItem.id) cardRefs.current.get(selected)?.scrollIntoView({ block: "start" });
+  }, [linkedItem, selected]);
+  const showAll = search.get("filters") === "all" || ((!search.has("university") && !search.has("faculty")) && (Boolean(linkedPlace) || search.has("q")));
   const universityId =
     schoolFilter ??
     (showAll
@@ -598,8 +640,8 @@ export function PlacesExplorer({
     [items],
   );
   const allLoadedItems = useMemo(
-    () => deduplicatePlaces([...mainItems, ...utilityItems]),
-    [mainItems, utilityItems],
+    () => deduplicatePlaces([...mainItems, ...utilityItems, ...(linkedItem ? [linkedItem] : [])]),
+    [mainItems, utilityItems, linkedItem],
   );
   const categories = useMemo(
     () => [
@@ -952,6 +994,9 @@ export function PlacesExplorer({
     }
     setMapPreview(null);
     setSelected(id);
+    const url = new URL(window.location.href);
+    url.hash = id;
+    window.history.replaceState(null, "", url);
     window.requestAnimationFrame(() =>
       cardRefs.current
         .get(id)
@@ -960,6 +1005,15 @@ export function PlacesExplorer({
     lastMarkerTap.current = null;
     if (markerResetTimer.current) clearTimeout(markerResetTimer.current);
   }, []);
+
+  function choosePlace(id: string | null) {
+    setSelected(id);
+    setLinkedPlace("");
+    setLinkMessage("");
+    const url = new URL(window.location.href);
+    url.hash = id || "";
+    window.history.replaceState(null, "", url);
+  }
 
   function chooseNearby(next: UtilityCategoryCode) {
     setNearbyCategory(next);
@@ -975,9 +1029,8 @@ export function PlacesExplorer({
   const layerControls = (
     <MapLayerControls layers={layers} onChange={changeLayers} />
   );
-  const filterControls = (
-    <>
-      <label className="search-field">
+  const searchField = (
+    <label className="search-field">
         <span>Hledat místo nebo adresu</span>
         <div>
           <Search size={17} />
@@ -995,6 +1048,10 @@ export function PlacesExplorer({
           />
         </div>
       </label>
+  );
+  const filterControls = (
+    <>
+
       <label>
         <span>Kategorie</span>
         <div className="select-wrap">
@@ -1218,6 +1275,8 @@ export function PlacesExplorer({
 
   return (
     <>
+      {linkMessage && <p className="warning-state" role="status">{linkMessage}</p>}
+      <div className="place-search-primary">{searchField}</div>
       <MobileFilterToolbar
         open={filtersOpen}
         activeCount={activeFilterCount}
@@ -1428,7 +1487,7 @@ export function PlacesExplorer({
                     className="place-card-main"
                     type="button"
                     onClick={() =>
-                      setSelected(selected === place.id ? null : place.id)
+                      choosePlace(selected === place.id ? null : place.id)
                     }
                     aria-expanded={selected === place.id}
                   >
@@ -1550,6 +1609,7 @@ export function PlacesExplorer({
                         />
                       )}
                       <div className="place-detail-actions">
+                        <ShareItem title={place.name} href={`/${city.slug}/mista#${encodeURIComponent(place.id)}`} />
                         {place.website && (
                           <a
                             href={place.website}
