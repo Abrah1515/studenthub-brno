@@ -6,8 +6,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { BadgeCheck, CalendarPlus, ChevronDown, ExternalLink, Flag, ImagePlus, MapPin, Pencil, RotateCcw, Search, ShieldAlert, Ticket, Trash2, Users, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import type { CommunityEvent, CommunityEventCategory } from "@/lib/types";
@@ -28,12 +28,33 @@ import { resolveSchoolFiltersForCity, useStudentPreference } from "@/lib/client-
 const categories: CommunityEventCategory[] = [...communityEventCategories];
 const formSchema = z.object({ title: z.string().trim().min(4, "Doplňte název.").max(140), category: z.enum(communityEventCategories), startsAt: z.string().min(1, "Doplňte datum a čas."), endsAt: z.string().optional(), venue: z.string().trim().min(2, "Doplňte veřejné místo.").max(160), description: z.string().trim().min(20, "Popis musí mít alespoň 20 znaků.").max(2000), isFree: z.boolean(), priceAmount: z.string().optional(), eventUrl: z.string().refine((value) => !value || /^https:\/\//i.test(value), "Odkaz musí začínat https://."), publicVenueConsent: z.boolean().refine(Boolean, "Potvrďte veřejné místo."), company: z.string().max(0) }).superRefine((value, context) => { const start = new Date(value.startsAt).getTime(); const end = value.endsAt ? new Date(value.endsAt).getTime() : start; if (!Number.isFinite(start) || start <= Date.now()) context.addIssue({ code: "custom", path: ["startsAt"], message: "Začátek musí být v budoucnu." }); if (!Number.isFinite(end) || end < start || end > start + 7 * 86_400_000) context.addIssue({ code: "custom", path: ["endsAt"], message: "Konec musí být po začátku, nejvýše za 7 dní." }); if (!value.isFree && (!value.priceAmount || Number(value.priceAmount) < 0 || Number(value.priceAmount) > 100000)) context.addIssue({ code: "custom", path: ["priceAmount"], message: "U placené akce doplňte cenu." }); });
 type FormValues = z.infer<typeof formSchema>;
-type TimeFilter = "all" | "now" | "today" | "week" | "weekend" | "month";
-type SortMode = "date" | "interest" | "growth";
+const filterDefaults = { q: "", time: "all", price: "all", category: "", university: "", faculty: "", attendance: "", sort: "date" };
+type Filters = typeof filterDefaults;
+const filterKeys = Object.keys(filterDefaults) as (keyof Filters)[];
+function choice(search: ReturnType<typeof useSearchParams>, name: string, values: readonly string[], fallback: string) {
+  const value = search.get(name);
+  return value && values.includes(value) ? value : fallback;
+}
+function filterHref(path: string, params: URLSearchParams, filters: Filters) {
+  params.set("view", "community");
+  params.delete("filters");
+  for (const key of filterKeys) {
+    if (filters[key] === filterDefaults[key]) params.delete(key);
+    else params.set(key, filters[key]);
+  }
+  if (!filterKeys.some(key => params.has(key))) params.set("filters", "all");
+  return `${path}?${params}`;
+}
+function subscribeToHash(update: () => void) {
+  window.addEventListener("hashchange", update);
+  window.addEventListener("popstate", update);
+  return () => { window.removeEventListener("hashchange", update); window.removeEventListener("popstate", update); };
+}
 
 function formatVerified(value?: string) { return value ? new Intl.DateTimeFormat("cs-CZ", { dateStyle: "medium", timeZone: "Europe/Prague" }).format(new Date(value)) : "neuvedeno"; }
 function localDateTime(date = new Date(Date.now() + 24 * 60 * 60 * 1000)) { const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000); return shifted.toISOString().slice(0, 16); }
-function dayKey(value: Date) { return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague" }).format(value); }
+const pragueDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague" });
+function dayKey(value: Date) { return pragueDate.format(value); }
 function CommunityDate({ start, end }: { start: string; end?: string }) {
   const [referenceTime] = useState(() => new Date());
   const starts = new Date(start); const ends = end ? new Date(end) : undefined; const today = dayKey(referenceTime); const tomorrow = dayKey(new Date(referenceTime.getTime() + 86_400_000)); const startDay = dayKey(starts); const near = startDay === today ? "Dnes" : startDay === tomorrow ? "Zítra" : "";
@@ -46,31 +67,79 @@ export function CommunityEventsExplorer({ initialItems, cityId }: { initialItems
   const catalog = useAcademicCatalog();
   const preference = useStudentPreference(catalog);
   const search = useSearchParams();
-  const preferenceApplied = useRef(false);
-  const [items, setItems] = useState(initialItems); const [mine,setMine]=useState(false); const [query, setQuery] = useState(""); const [timeFilter, setTimeFilter] = useState<TimeFilter>("all"); const [priceFilter, setPriceFilter] = useState<"all"|"free"|"paid">("all"); const [category, setCategory] = useState<CommunityEventCategory | "">(""); const [universityId,setUniversityId]=useState(""); const [facultyId,setFacultyId]=useState(""); const [attendance,setAttendance]=useState<""|"in_person"|"online"|"hybrid">(""); const [sort, setSort] = useState<SortMode>("date"); const [filtersOpen, setFiltersOpen] = useState(false); const [formOpen, setFormOpen] = useState(false); const [reporting, setReporting] = useState<string | null>(null); const [notice, setNotice] = useState("");
-  useEffect(()=>{if(preferenceApplied.current||(!preference.completed&&!search.has("university")&&!search.has("faculty")&&search.get("filters")!=="all"))return;preferenceApplied.current=true;const resolved=resolveSchoolFiltersForCity(preference,cityId,{university:search.get("university"),faculty:search.get("faculty"),explicitUniversity:search.has("university"),explicitFaculty:search.has("faculty"),reset:search.get("filters")==="all" || Boolean(location.hash) && !search.has("university") && !search.has("faculty")},catalog);setUniversityId(resolved.universityId);setFacultyId(resolved.facultyId)},[catalog,cityId,preference,search]);
+  const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => "");
+  const explicitScope = Boolean(hash) || search.get("filters") === "all" || filterKeys.some(key => search.has(key));
+  const { universityId, facultyId } = resolveSchoolFiltersForCity(preference, cityId, {
+    university: search.get("university"), faculty: search.get("faculty"),
+    explicitUniversity: explicitScope, explicitFaculty: explicitScope,
+  }, catalog);
+  const query = search.get("q") || "";
+  const timeFilter = choice(search, "time", ["now", "today", "week", "weekend", "month"], "all");
+  const priceFilter = choice(search, "price", ["free", "paid"], "all");
+  const category = choice(search, "category", categories, "");
+  const attendance = choice(search, "attendance", ["in_person", "online", "hybrid"], "");
+  const sort = choice(search, "sort", ["interest", "growth"], "date");
+  const filters = { q: query, time: timeFilter, price: priceFilter, category, university: universityId, faculty: facultyId, attendance, sort };
+  const path = usePathname();
+  const shareHref = filterHref(path, new URLSearchParams(), filters);
+  function updateFilters(changes: Partial<Filters>, replace = false) {
+    const href = filterHref(path, new URLSearchParams(window.location.search), { ...filters, ...changes });
+    if (href === location.pathname + location.search + location.hash) return;
+    if (replace) history.replaceState(null, "", href);
+    else history.pushState(null, "", href);
+  }
+  const [items, setItems] = useState(initialItems);
+  const [mine, setMine] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [reporting, setReporting] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
   useEffect(()=>{const controller=new AbortController();fetch(`/api/community-events?city=${encodeURIComponent(cityId)}${mine?"&scope=mine":""}`,{cache:"no-store",signal:controller.signal}).then(async(response)=>{const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.message||"Akce se nepodařilo načíst.");setItems(payload.items||[])}).catch((error)=>{if(!controller.signal.aborted)setNotice(error instanceof Error?error.message:"Akce se nepodařilo načíst.")});return()=>controller.abort()},[cityId,mine]);
   async function removeOwnedEvent(id:string){if(!window.confirm("Opravdu chcete vlastní akci odstranit?"))return;const response=await fetch(`/api/community-events/${id}`,{method:"DELETE"});if(response.ok)setItems((current)=>current.filter((item)=>item.id!==id));else{const payload=await response.json().catch(()=>({}));setNotice(payload.message||"Akci se nepodařilo odstranit.")}}
-  const filtered = useMemo(() => { const now = new Date(); const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague" }); const today = formatter.format(now); const base = new Date(`${today}T12:00:00Z`); const daysToSunday = (7 - base.getUTCDay()) % 7; const weekEndDate=new Date(base); weekEndDate.setUTCDate(base.getUTCDate()+daysToSunday); const weekEnd=formatter.format(weekEndDate); const weekendStartDate=new Date(base); weekendStartDate.setUTCDate(base.getUTCDate()+((6-base.getUTCDay()+7)%7)); const weekendStart=formatter.format(weekendStartDate); const weekendEndDate=new Date(weekendStartDate); weekendEndDate.setUTCDate(weekendStartDate.getUTCDate()+1); const weekendEnd=formatter.format(weekendEndDate); const monthEnd=`${today.slice(0,8)}31`; return items.filter((item) => { const starts=new Date(item.startsAt); const ends=new Date(item.endsAt||item.startsAt); const itemDay=formatter.format(starts); const timeMatch=timeFilter==="all"||(timeFilter==="now"?starts<=now&&ends>=now:timeFilter==="today"?itemDay===today:timeFilter==="week"?itemDay>=today&&itemDay<=weekEnd:timeFilter==="weekend"?itemDay>=weekendStart&&itemDay<=weekendEnd:itemDay>=today&&itemDay<=monthEnd); return includesFolded(`${item.title} ${item.description} ${item.venue} ${item.organizer||""}`,query)&&(!category||item.category===category)&&(priceFilter==="all"||(priceFilter==="free"?item.isFree:!item.isFree))&&(!universityId||item.universityId===universityId)&&(!facultyId||item.facultyId===facultyId)&&(!attendance||item.attendanceMode===attendance)&&timeMatch; }).sort((a, b) => sort === "interest" ? (b.interestCount || 0) - (a.interestCount || 0) || a.startsAt.localeCompare(b.startsAt) : sort === "growth" ? (b.interestLast24h || 0) - (a.interestLast24h || 0) || a.startsAt.localeCompare(b.startsAt) : a.startsAt.localeCompare(b.startsAt)); }, [attendance,category,facultyId,items,priceFilter,query,sort,timeFilter,universityId]);
+  const filtered = useMemo(() => {
+    const now = new Date();
+    const today = dayKey(now);
+    const sunday = new Date(`${today}T12:00:00Z`);
+    sunday.setUTCDate(sunday.getUTCDate() + (7 - sunday.getUTCDay()) % 7);
+    const saturday = new Date(sunday);
+    saturday.setUTCDate(sunday.getUTCDate() - 1);
+    const from = timeFilter === "weekend" ? dayKey(saturday) : today;
+    const through = timeFilter === "today" ? today : timeFilter === "month" ? `${today.slice(0, 8)}31` : dayKey(sunday);
+    return items.filter(item => {
+      const starts = new Date(item.startsAt);
+      const ends = new Date(item.endsAt || item.startsAt);
+      const timeMatch = timeFilter === "all" || (timeFilter === "now" ? starts <= now && now <= ends
+        : ends >= now && dayKey(ends) >= from && dayKey(starts) <= through);
+      return timeMatch && includesFolded(`${item.title} ${item.description} ${item.venue} ${item.organizer || ""}`, query)
+        && (!category || item.category === category) && (priceFilter === "all" || (priceFilter === "free") === item.isFree)
+        && (!universityId || item.universityId === universityId) && (!facultyId || item.facultyId === facultyId)
+        && (!attendance || item.attendanceMode === attendance);
+    }).sort((a, b) => {
+      const byDate = a.startsAt.localeCompare(b.startsAt);
+      if (sort === "interest") return (b.interestCount || 0) - (a.interestCount || 0) || byDate;
+      if (sort === "growth") return (b.interestLast24h || 0) - (a.interestLast24h || 0) || byDate;
+      return byDate;
+    });
+  }, [attendance, category, facultyId, items, priceFilter, query, sort, timeFilter, universityId]);
   async function report(id: string, reason: string, detail: string) { const response = await fetch("/api/reports", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ targetType: "community_event", targetId: id, reason, detail, cityId }) }); const result = await response.json().catch(() => ({})); if (!response.ok) { setNotice(String(result.message || "Hlášení se nepodařilo odeslat.")); return; } setReporting(null); setNotice("Děkujeme. Hlášení jsme přijali k posouzení."); }
   const activeFilters = [query,timeFilter !== "all",priceFilter!=="all",category,universityId,facultyId,attendance,sort !== "date"].filter(Boolean).length;
-  const resetFilters = () => { setQuery("");setTimeFilter("all");setPriceFilter("all");setCategory("");setUniversityId("");setFacultyId("");setAttendance("");setSort("date"); };
+  const resetFilters = () => updateFilters(filterDefaults);
    const filterControls = <>
-     <label className="search-field"><span>Hledat akci</span><div><Search size={17} /><input value={query} onChange={(event)=>setQuery(event.target.value)} placeholder="Název, místo, pořadatel…" /></div></label>
-     <label><span>Období</span><div className="select-wrap"><select aria-label="Období" value={timeFilter} onChange={(event)=>setTimeFilter(event.target.value as TimeFilter)}><option value="all">Všechny nadcházející</option><option value="now">Probíhá právě teď</option><option value="today">Dnes</option><option value="week">Tento týden</option><option value="weekend">Tento víkend</option><option value="month">Tento měsíc</option></select><ChevronDown size={16} /></div></label>
-     <label><span>Kategorie</span><div className="select-wrap"><select aria-label="Kategorie" value={category} onChange={(event)=>setCategory(event.target.value as CommunityEventCategory|"")}><option value="">Všechny kategorie</option>{categories.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={16} /></div></label>
-     <label><span>Univerzita</span><div className="select-wrap"><select aria-label="Univerzita" value={universityId} onChange={(event)=>{setUniversityId(event.target.value);setFacultyId("")}}><option value="">Všechny školy</option>{universitiesForCity(cityId, catalog).map((item)=><option key={item.id} value={item.id}>{item.shortName}</option>)}</select><ChevronDown size={16} /></div></label>
-     <label><span>Fakulta</span><div className="select-wrap"><select aria-label="Fakulta" value={facultyId} disabled={!universityId} onChange={(event)=>setFacultyId(event.target.value)}><option value="">Všechny fakulty</option>{catalog.faculties.filter((item)=>item.active&&item.universityId===universityId).map((item)=><option key={item.id} value={item.id}>{item.shortName}</option>)}</select><ChevronDown size={16} /></div></label>
-     <label><span>Cena</span><div className="select-wrap"><select aria-label="Cena" value={priceFilter} onChange={(event)=>setPriceFilter(event.target.value as typeof priceFilter)}><option value="all">Zdarma i placené</option><option value="free">Zdarma</option><option value="paid">Placené / cena neuvedena</option></select><ChevronDown size={16} /></div></label>
-     <label><span>Forma</span><div className="select-wrap"><select aria-label="Forma" value={attendance} onChange={(event)=>setAttendance(event.target.value as typeof attendance)}><option value="">Všechny formy</option><option value="in_person">Osobně</option><option value="online">Online</option><option value="hybrid">Hybridně</option></select><ChevronDown size={16} /></div></label>
-     <label className="community-sort"><span>Řazení</span><div className="select-wrap"><select aria-label="Řazení" value={sort} onChange={(event) => setSort(event.target.value as SortMode)}><option value="date">Podle data</option><option value="interest">Nejvíc zájmu</option><option value="growth">Právě roste</option></select><ChevronDown size={16} /></div></label>
+     <label className="search-field"><span>Hledat akci</span><div><Search size={17} /><input value={query} onChange={(event)=>updateFilters({ q: event.target.value }, true)} placeholder="Název, místo, pořadatel…" /></div></label>
+     <label><span>Období</span><div className="select-wrap"><select aria-label="Období" value={timeFilter} onChange={(event)=>updateFilters({ time: event.target.value })}><option value="all">Všechny nadcházející</option><option value="now">Probíhá právě teď</option><option value="today">Dnes</option><option value="week">Tento týden</option><option value="weekend">Tento víkend</option><option value="month">Tento měsíc</option></select><ChevronDown size={16} /></div></label>
+     <label><span>Kategorie</span><div className="select-wrap"><select aria-label="Kategorie" value={category} onChange={(event)=>updateFilters({ category: event.target.value })}><option value="">Všechny kategorie</option>{categories.map((value)=><option key={value}>{value}</option>)}</select><ChevronDown size={16} /></div></label>
+     <label><span>Univerzita</span><div className="select-wrap"><select aria-label="Univerzita" value={universityId} onChange={(event)=>updateFilters({ university: event.target.value, faculty: "" })}><option value="">Všechny školy</option>{universitiesForCity(cityId, catalog).map((item)=><option key={item.id} value={item.id}>{item.shortName}</option>)}</select><ChevronDown size={16} /></div></label>
+     <label><span>Fakulta</span><div className="select-wrap"><select aria-label="Fakulta" value={facultyId} disabled={!universityId} onChange={(event)=>updateFilters({ faculty: event.target.value })}><option value="">Všechny fakulty</option>{catalog.faculties.filter((item)=>item.active&&item.universityId===universityId).map((item)=><option key={item.id} value={item.id}>{item.shortName}</option>)}</select><ChevronDown size={16} /></div></label>
+     <label><span>Cena</span><div className="select-wrap"><select aria-label="Cena" value={priceFilter} onChange={(event)=>updateFilters({ price: event.target.value })}><option value="all">Zdarma i placené</option><option value="free">Zdarma</option><option value="paid">Placené / cena neuvedena</option></select><ChevronDown size={16} /></div></label>
+     <label><span>Forma</span><div className="select-wrap"><select aria-label="Forma" value={attendance} onChange={(event)=>updateFilters({ attendance: event.target.value })}><option value="">Všechny formy</option><option value="in_person">Osobně</option><option value="online">Online</option><option value="hybrid">Hybridně</option></select><ChevronDown size={16} /></div></label>
+     <label className="community-sort"><span>Řazení</span><div className="select-wrap"><select aria-label="Řazení" value={sort} onChange={(event) => updateFilters({ sort: event.target.value })}><option value="date">Podle data</option><option value="interest">Nejvíc zájmu</option><option value="growth">Právě roste</option></select><ChevronDown size={16} /></div></label>
      <div className="filter-actions"><button className="button button-secondary" type="button" onClick={resetFilters}><RotateCcw size={16} />Resetovat filtry</button></div>
    </>;
   return <div className="community-events">
     <div className="community-warning"><ShieldAlert size={19} /><p><strong>Rozlišujeme veřejné zdroje a komunitní příspěvky.</strong> Akce označené „Veřejný zdroj“ kontrolujeme proti webu pořadatele. Komunitní akce StudentHub předem neověřuje a lze je nahlásit.</p></div>
     <OwnerScopeTabs mine={mine} onChange={setMine}/>
      <section className="filter-panel community-event-filters responsive-filter-desktop" aria-label="Filtry komunitních akcí">{filterControls}</section>
-     <section className="community-toolbar" aria-label="Akce komunitního kalendáře"><MobileFilterToolbar open={filtersOpen} activeCount={activeFilters} onToggle={() => setFiltersOpen(true)} controlsId="community-events-mobile-filters" /><button className="button button-primary" data-tutorial="add-event" onClick={() => setFormOpen(true)}><CalendarPlus size={17} />Přidat akci</button></section>
+     <section className="community-toolbar" aria-label="Akce komunitního kalendáře"><MobileFilterToolbar open={filtersOpen} activeCount={activeFilters} onToggle={() => setFiltersOpen(true)} controlsId="community-events-mobile-filters" />{!mine && <ShareItem key={shareHref} label="Sdílet výběr" title="Výběr komunitních akcí" href={shareHref} />}<button className="button button-primary" data-tutorial="add-event" onClick={() => setFormOpen(true)}><CalendarPlus size={17} />Přidat akci</button></section>
     <MobileFilterDialog open={filtersOpen} activeCount={activeFilters} onClose={() => setFiltersOpen(false)} onReset={resetFilters} controlsId="community-events-mobile-filters" bodyClassName="community-events-mobile-filters" applyLabel={`Zobrazit ${filtered.length} akcí`}>{filterControls}</MobileFilterDialog>
     {notice && <div className="success-message" role="status">{notice}</div>}
     <div className="result-count"><strong>{filtered.length}</strong> aktuálních akcí</div>

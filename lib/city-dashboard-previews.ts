@@ -5,6 +5,7 @@ export type DashboardHousingPreview = { id: string; title: string; listingType: 
 export type DashboardBuddyPreview = { id: string; title: string; activityType: string; approximateLocation: string; startsAt: string };
 
 export type CityDashboardPreviews = {
+  unavailable: (keyof CityDashboardPreviewRows)[];
   communityEvents: DashboardCommunityEventPreview[];
   communityPosts: DashboardCommunityPostPreview[];
   marketplaceListings: DashboardMarketplacePreview[];
@@ -20,7 +21,7 @@ export type CityDashboardPreviewRows = {
   buddyPosts: Record<string, unknown>[];
 };
 
-export const emptyCityDashboardPreviews = (): CityDashboardPreviews => ({ communityEvents: [], communityPosts: [], marketplaceListings: [], housingListings: [], buddyPosts: [] });
+export const emptyCityDashboardPreviews = (): CityDashboardPreviews => ({ unavailable: [], communityEvents: [], communityPosts: [], marketplaceListings: [], housingListings: [], buddyPosts: [] });
 
 function timestamp(value: unknown) { const result = new Date(String(value || "")).getTime(); return Number.isFinite(result) ? result : 0; }
 function cityRows(rows: Record<string, unknown>[], cityId: string) { return rows.filter((row) => String(row.city_id || "") === cityId); }
@@ -42,5 +43,5 @@ export function buildCityDashboardPreviews(cityId: string, rows: CityDashboardPr
     .filter((row) => row.status === "active" && row.moderation_status === "approved" && timestamp(row.expires_at) >= current)
     .sort((a, b) => timestamp(a.starts_at) - timestamp(b.starts_at)).slice(0, 3)
     .map((row) => ({ id: String(row.id), title: String(row.title), activityType: String(row.activity_type), approximateLocation: String(row.approximate_location || ""), startsAt: String(row.starts_at) }));
-  return { communityEvents, communityPosts, marketplaceListings, housingListings, buddyPosts };
+  return { unavailable: [], communityEvents, communityPosts, marketplaceListings, housingListings, buddyPosts };
 }

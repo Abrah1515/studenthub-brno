@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, Home, MapPinned, Menu, MessageCircle, Monitor, Moon, Palette, Settings, ShoppingBag, Sun, Users, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { listingDetailRoute } from "@/lib/platform-routing";
+import { RouteLoading } from "@/components/route-loading";
 import { createPortal } from "react-dom";
 import { brand } from "@/lib/brand";
 import type { City } from "@/lib/cities";
@@ -168,8 +170,10 @@ export function SiteShell({ children, cities, catalog }: { children: React.React
   useEffect(() => { const close = () => setMenuOpen(false); window.addEventListener("popstate", close); return () => window.removeEventListener("popstate", close); }, []);
   useEffect(() => { const update = (event: Event) => setTourMenuOpen(Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open)); window.addEventListener(tutorialMenuEvent, update); return () => window.removeEventListener(tutorialMenuEvent, update); }, []);
   useEffect(() => { const reset = () => { setMenuOpen(false); setTourMenuOpen(false); }; window.addEventListener(tutorialResetUiEvent, reset); return () => window.removeEventListener(tutorialResetUiEvent, reset); }, []);
-  if (pathname.startsWith("/admin")) return <AcademicCatalogProvider catalog={catalog}>{children}</AcademicCatalogProvider>;
-  if (pathname === "/") return <AcademicCatalogProvider catalog={catalog}>{children}</AcademicCatalogProvider>;
+  // A listing may return 404. Wait for its visibility check before streaming the page.
+  const content = listingDetailRoute(pathname) ? children : <Suspense key={pathname} fallback={<RouteLoading />}>{children}</Suspense>;
+  if (pathname.startsWith("/admin")) return <AcademicCatalogProvider catalog={catalog}>{content}</AcademicCatalogProvider>;
+  if (pathname === "/") return <AcademicCatalogProvider catalog={catalog}>{content}</AcademicCatalogProvider>;
   const currentCity = cities.find((city) => pathname === `/${city.slug}` || pathname.startsWith(`/${city.slug}/`)) || cities[0];
   const citySlug = currentCity?.slug || "brno";
   const cityRoot = `/${citySlug}`;
@@ -181,7 +185,7 @@ export function SiteShell({ children, cities, catalog }: { children: React.React
     <aside className="sidebar desktop-sidebar" aria-label="Postranní panel"><div className="sidebar-head"><div className="brand-context"><Brand href={cityRoot} editionName={editionName} tourId="brand-desktop" /><SelectedStudyContext /></div></div><nav className="desktop-nav" aria-label="Hlavní navigace">{navigation.map((item) => <PreferenceAwareNavLink key={item.href} item={item} pathname={pathname} cityRoot={cityRoot} tourVariant="desktop" />)}</nav><AuxiliaryNavigation variant="desktop" /></aside>
     <MobileMenu open={menuOpen || tourMenuOpen} close={() => { setMenuOpen(false); setTourMenuOpen(false); }} navigation={navigation} pathname={pathname} cityRoot={cityRoot} editionName={editionName} returnFocus={() => menuTriggerRef.current} tourMode={tourMenuOpen && !menuOpen} />
     {cities.length > 1 && <CitySwitcher cities={cities} pathname={pathname} />}
-    <div className="main-column"><header className="topbar"><button ref={menuTriggerRef} className="icon-button mobile-only" aria-label="Otevřít nabídku" data-tour-id="menu-trigger" onClick={() => setMenuOpen(true)}><Menu size={20} /></button><div className="mobile-brand"><Brand href={cityRoot} editionName={editionName} compact tourId="brand-compact" /></div><div className="topbar-spacer" />{hasModule("chat") && <Link href={`${cityRoot}/chat`} className="icon-button mobile-chat-link" aria-label="Chat" data-tour-id="chat-navigation-compact"><MessageCircle size={23} aria-hidden="true" /><ChatBadge compact /></Link>}<ThemeToggle />{hasModule("burza") && <Link href={`${cityRoot}/burza`} className="button button-primary topbar-help" aria-label="Studentská burza" data-tour-id="marketplace-navigation-topbar"><ShoppingBag size={18} /><span>Burza</span></Link>}</header><main id="hlavni-obsah" className="content">{children}</main><footer className="footer"><LegalLinks includeCookieSettings /></footer></div>
+    <div className="main-column"><header className="topbar"><button ref={menuTriggerRef} className="icon-button mobile-only" aria-label="Otevřít nabídku" data-tour-id="menu-trigger" onClick={() => setMenuOpen(true)}><Menu size={20} /></button><div className="mobile-brand"><Brand href={cityRoot} editionName={editionName} compact tourId="brand-compact" /></div><div className="topbar-spacer" />{hasModule("chat") && <Link href={`${cityRoot}/chat`} className="icon-button mobile-chat-link" aria-label="Chat" data-tour-id="chat-navigation-compact"><MessageCircle size={23} aria-hidden="true" /><ChatBadge compact /></Link>}<ThemeToggle />{hasModule("burza") && <Link href={`${cityRoot}/burza`} className="button button-primary topbar-help" aria-label="Studentská burza" data-tour-id="marketplace-navigation-topbar"><ShoppingBag size={18} /><span>Burza</span></Link>}</header><main id="hlavni-obsah" className="content">{content}</main><footer className="footer"><LegalLinks includeCookieSettings /></footer></div>
     <nav className="bottom-nav" aria-label="Mobilní navigace">{navigation.filter((item) => [cityRoot, `${cityRoot}/kalendar`, `${cityRoot}/mista`, `${cityRoot}/komunita`, `${cityRoot}/brigady`].includes(item.href)).map((item) => <PreferenceAwareNavLink key={item.href} item={item} pathname={pathname} cityRoot={cityRoot} compact tourVariant="bottom" />)}</nav>{hasModule("partak") && <Link href={`${cityRoot}/partak`} className="floating-help" title="Hledám parťáka" aria-label="Hledám parťáka" data-tour-id="buddy-navigation-floating"><Users size={22} /><span>Hledám parťáka</span></Link>}{hasModule("chat") && !pathname.startsWith(`${cityRoot}/chat`) && <ChatDock />}
   </div><FeatureTutorial /></CityProvider></AcademicCatalogProvider>;
 }

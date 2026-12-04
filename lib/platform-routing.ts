@@ -49,6 +49,15 @@ export function isInfrastructurePath(pathname: string) {
   return globalInfrastructurePrefixes.some((prefix) => isPathOrChild(pathname, prefix));
 }
 
+export function listingDetailRoute(pathname: string) {
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments.length !== 3) return null;
+  const [slug, section, id] = segments;
+  if (section === "bydleni" && !["novy", "moje"].includes(id)) return { slug, section } as const;
+  if (section === "burza" && !["novy", "overit", "sprava"].includes(id)) return { slug, section } as const;
+  return null;
+}
+
 export function legacyPublicPath(pathname: string) {
   if (pathname === "/") return "/brno";
   for (const [legacy, canonical] of legacySchoolRoutes) {

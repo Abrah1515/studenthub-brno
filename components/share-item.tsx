@@ -3,9 +3,10 @@
 import { Share2 } from "lucide-react";
 import { useState } from "react";
 
-export function ShareItem({ href, title, className = "button button-secondary" }: {
+export function ShareItem({ href, title, label = "Sdílet", className = "button button-secondary" }: {
   href: string;
   title: string;
+  label?: string;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
@@ -31,7 +32,7 @@ export function ShareItem({ href, title, className = "button button-secondary" }
   }
   return <>
     <button className={className} type="button" onClick={share} title={`Sdílet: ${title}`}>
-      <Share2 size={16} aria-hidden="true" /><span>Sdílet</span>
+      <Share2 size={16} aria-hidden="true" /><span>{label}</span>
     </button>
     {copied && <small role="status">Odkaz zkopírován</small>}
     {manualUrl && <label>Odkaz ke zkopírování<input readOnly value={manualUrl} onFocus={event => event.currentTarget.select()} /></label>}
