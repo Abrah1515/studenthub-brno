@@ -3,11 +3,12 @@ import type { ContentSource } from "@/lib/sources/types";
 import type { DiscoveredDocument } from "@/lib/sources/discovery";
 import { academicYearFromText, classifyAcademicDocumentCandidate, discoverAcademicDocuments, discoverPaginationUrls } from "@/lib/sources/discovery";
 import { fetchRegisteredSource } from "@/lib/sources/fetch-source";
-import { fitCalendarSourceForYear, fsiCalendarSourceForYear, inspectSourcePayload, SourceBlockedError } from "@/lib/sources/validation";
+import { currentAcademicStartYear, fitCalendarSourceForYear, fsiCalendarSourceForYear, inspectSourcePayload, SourceBlockedError } from "@/lib/sources/validation";
 
 type Conditional = { etag?: string | null; lastModified?: string | null };
 type DiscoveryOptions = { knownDocumentUrl?: string | null; deepDiscovery?: boolean };
 type FetchedSource = Awaited<ReturnType<typeof fetchRegisteredSource>>;
+const linkedParsers = new Set(["linked-document-review", "linked-document-auto", "not-found-monitor"]);
 
 async function retry<T>(task: () => Promise<T>, attempts = 3) {
   let error: unknown;
@@ -86,16 +87,7 @@ async function fetchKnownDocument(source: ContentSource, url: string, conditiona
   return { fetched, effectiveSource, discovered: { ...candidate, url: fetched.finalUrl || url }, discoveryPerformed: false };
 }
 
-async function fetchLinkedDocument(source: ContentSource, conditional: Conditional, now: Date, options: DiscoveryOptions) {
-  if (options.knownDocumentUrl && !options.deepDiscovery) {
-    try { return await fetchKnownDocument(source, options.knownDocumentUrl, conditional); }
-    catch (error) {
-      if (error instanceof SourceBlockedError && ["robots_disallowed", "challenge", "login_page"].includes(error.issue.code)) throw error;
-      // Známý dokument mohl být nahrazen nebo přesunut. Bez publikace starých dat
-      // přejdeme zpět na omezené hledání z registrovaného oficiálního rozcestníku.
-    }
-  }
-  const landing = await retry(() => fetchRegisteredSource(source));
+function landingPayload(source: ContentSource, landing: FetchedSource) {
   if (isPdfPayload(landing)) {
     const discovered: DiscoveredDocument = {
       url: landing.finalUrl,
@@ -108,7 +100,10 @@ async function fetchLinkedDocument(source: ContentSource, conditional: Condition
     assertPayload(effectiveSource, landing);
     return { fetched: landing, effectiveSource, discovered, discoveryPerformed: true };
   }
+  return { fetched: landing, effectiveSource: sourceAt(source, landing.finalUrl), discovered: null, discoveryPerformed: true };
+}
 
+async function discoverLinkedCandidates(source: ContentSource, landing: FetchedSource, now: Date) {
   assertPayload(sourceAt(source, landing.finalUrl, { format: "html" }), landing);
   const landingHtml = decodedHtml(landing);
   const pages: FetchedSource[] = [landing];
@@ -120,10 +115,14 @@ async function fetchLinkedDocument(source: ContentSource, conditional: Condition
     pages.push(page);
   }
 
-  const candidates = rankedUnique(pages.flatMap((page) => discoverAcademicDocuments(decodedHtml(page), page.finalUrl, source, now)));
-  if (!candidates.length) return { fetched: landing, effectiveSource: sourceAt(source, landing.finalUrl), discovered: null, discoveryPerformed: true };
+  return rankedUnique(pages.flatMap((page) => discoverAcademicDocuments(decodedHtml(page), page.finalUrl, source, now)));
+}
 
-  let candidate = candidates[0];
+async function resolveLinkedCandidate(
+  source: ContentSource, first: DiscoveredDocument, conditional: Conditional, now: Date,
+  onAlternatives?: (candidates: DiscoveredDocument[]) => void,
+) {
+  let candidate = first;
   const visited = new Set<string>();
   const maxDepth = Math.max(1, Math.min(source.discoveryDepth || 2, 3));
   for (let depth = 0; depth < maxDepth; depth += 1) {
@@ -145,11 +144,27 @@ async function fetchLinkedDocument(source: ContentSource, conditional: Condition
     if (!nested.length || depth + 1 >= maxDepth) {
       return { fetched, effectiveSource, discovered: { ...candidate, url: fetched.finalUrl || candidate.url }, discoveryPerformed: true };
     }
-    const next = nested[0];
+    const [next, ...alternatives] = nested;
+    onAlternatives?.(alternatives.map(item => ({ ...item, academicYear: item.academicYear || candidate.academicYear })));
     candidate = { ...next, academicYear: next.academicYear || candidate.academicYear };
   }
 
   throw new SourceBlockedError({ code: "invalid_document", status: "needs_review", message: "Oficiální dokument vytvořil cyklus odkazů a nebylo možné bezpečně vybrat konečný harmonogram." });
+}
+
+async function fetchLinkedDocument(source: ContentSource, conditional: Conditional, now: Date, options: DiscoveryOptions) {
+  if (options.knownDocumentUrl && !options.deepDiscovery) {
+    try { return await fetchKnownDocument(source, options.knownDocumentUrl, conditional); }
+    catch (error) {
+      if (error instanceof SourceBlockedError && ["robots_disallowed", "challenge", "login_page"].includes(error.issue.code)) throw error;
+      // Známý dokument mohl být nahrazen nebo přesunut. Bez publikace starých dat
+      // přejdeme zpět na omezené hledání z registrovaného oficiálního rozcestníku.
+    }
+  }
+  const landing = await retry(() => fetchRegisteredSource(source));
+  if (isPdfPayload(landing)) return landingPayload(source, landing);
+  const [candidate] = await discoverLinkedCandidates(source, landing, now);
+  return candidate ? resolveLinkedCandidate(source, candidate, conditional, now) : landingPayload(source, landing);
 }
 
 export async function fetchSourcePayload(source: ContentSource, conditional: Conditional = {}, now = new Date(), discovery: DiscoveryOptions = {}) {
@@ -166,11 +181,54 @@ export async function fetchSourcePayload(source: ContentSource, conditional: Con
     }
   }
 
-  if (["linked-document-review", "linked-document-auto", "not-found-monitor"].includes(source.parserKey)) {
+  if (linkedParsers.has(source.parserKey)) {
     return fetchLinkedDocument(source, conditional, now, discovery);
   }
 
   const fetched = await retry(() => fetchRegisteredSource(source, conditional));
   assertPayload(source, fetched);
   return { fetched, effectiveSource: { ...source, sourceUrl: fetched.finalUrl }, discovered: null, discoveryPerformed: false };
+}
+
+type DocumentSample =
+  | { rank: number; payload: Awaited<ReturnType<typeof fetchSourcePayload>> }
+  | { rank: number; url: string; error: string };
+
+// Try the original candidate first, then up to two other current attachments.
+export async function* sampleAcademicDocuments(source: ContentSource, now = new Date()): AsyncGenerator<DocumentSample> {
+  if (!source.enabled || source.sourceType !== "academic_calendar") throw new Error("Pilot vyžaduje aktivní akademický zdroj.");
+  if (!linkedParsers.has(source.parserKey)) {
+    yield { rank: 1, payload: await fetchSourcePayload(source, {}, now) };
+    return;
+  }
+  const landing = await retry(() => fetchRegisteredSource(source));
+  const candidates = isPdfPayload(landing) ? [] : await discoverLinkedCandidates(source, landing, now);
+  if (!candidates.length) {
+    yield { rank: 1, payload: landingPayload(source, landing) };
+    return;
+  }
+
+  const year = currentAcademicStartYear(now);
+  const recent = new Set([`${year}/${year + 1}`, `${year + 1}/${year + 2}`]);
+  const eligible = (doc: DiscoveredDocument) => !doc.academicYear || recent.has(doc.academicYear);
+  const pending = [candidates[0], ...candidates.slice(1).filter(eligible).slice(0, 2)];
+  const visited = new Set<string>();
+  const resolvedUrls = new Set<string>();
+  let rank = 0;
+  while (pending.length && rank < 3) {
+    const candidate = pending.shift()!;
+    if (visited.has(candidate.url) || resolvedUrls.has(candidate.url)) continue;
+    visited.add(candidate.url);
+    rank += 1;
+    try {
+      const payload = await resolveLinkedCandidate(source, candidate, {}, now, alternatives => {
+        pending.unshift(...alternatives.filter(eligible).slice(0, 2));
+      });
+      if (resolvedUrls.has(payload.fetched.finalUrl)) continue;
+      resolvedUrls.add(payload.fetched.finalUrl);
+      yield { rank, payload };
+    } catch (error) {
+      yield { rank, url: candidate.url, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
 }

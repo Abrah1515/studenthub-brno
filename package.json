@@ -25,6 +25,7 @@
     "admin:roles:repair": "node scripts/audit-auth-roles.mjs --repair",
     "admin:bootstrap": "node scripts/audit-auth-roles.mjs --bootstrap-superadmin",
     "auth:legacy:audit": "node scripts/audit-auth-legacy.mjs",
+    "pilot:calendar": "node scripts/pilot-calendar-documents.mjs",
     "audit:source-queue": "node scripts/audit-source-review-queue.mjs",
     "resolve:source-queue": "node scripts/resolve-source-review-queue.mjs",
     "audit:calendar:production": "node scripts/audit-calendar-production.mjs",

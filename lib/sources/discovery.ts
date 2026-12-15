@@ -18,7 +18,7 @@ function fold(value: string) {
 
 export function classifyAcademicDocumentCandidate(value: string): AcademicDocumentKind {
   const text = fold(value);
-  if (/prijimac[^ ]* (?:rizeni|zkous)|zkousk[^ ]* k prijeti/.test(text)) return "admissions";
+  if (/prijimac[^ ]* (?:rizeni|zkous)|zkousk[^ ]* k prijeti|podavani[- ]prihlasek[- ]a[- ]dulezite[- ]terminy/.test(text)) return "admissions";
   if (/statni zaverecn|\bszz\b|final examinations?/.test(text)) return "final_exams";
   const subjectExam = /(?:casovy plan|plan|termin|harmonogram|rozpis)[^\n]{0,45}(?:zkousek|zapoc|kolokvi)|(?:zkousek|zapoc|kolokvi)[^\n]{0,45}(?:plan|termin|harmonogram|rozpis)|examination dates?|exam schedule/.test(text);
   if (subjectExam) return "subject_exams";

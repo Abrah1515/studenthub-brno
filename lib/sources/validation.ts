@@ -5,9 +5,14 @@ export type SourceIssueCode = "challenge" | "robots_disallowed" | "robots_unavai
 export type SourceIssue = { code: SourceIssueCode; status: "blocked" | "needs_review"; message: string };
 
 export class SourceBlockedError extends Error {
-  constructor(public readonly issue: SourceIssue, public readonly metadata: { finalUrl?: string; contentType?: string } = {}) {
+  readonly issue: SourceIssue;
+  readonly metadata: { finalUrl?: string; contentType?: string };
+
+  constructor(issue: SourceIssue, metadata: { finalUrl?: string; contentType?: string } = {}) {
     super(issue.message);
     this.name = "SourceBlockedError";
+    this.issue = issue;
+    this.metadata = metadata;
   }
 }
 

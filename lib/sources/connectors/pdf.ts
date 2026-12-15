@@ -118,31 +118,35 @@ async function ensurePdfNodeGlobals() {
   globals.pdfjsWorker ||= { WorkerMessageHandler: worker.WorkerMessageHandler };
 }
 
-export async function extractPdfText(body: Uint8Array) {
+export async function loadPdfDocument(body: Uint8Array) {
   await ensurePdfNodeGlobals();
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const loading = pdfjs.getDocument({ data: Uint8Array.from(body), useWorkerFetch: false, useSystemFonts: true, useWasm: false, disableFontFace: true, stopAtErrors: true });
-  const document = await loading.promise;
-  if (document.numPages > 250) {
-    await loading.destroy();
-    throw new Error("PDF má více než povolených 250 stran.");
-  }
-  const pages: Array<{ pageNumber: number; text: string }> = [];
-  for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-    const page = await document.getPage(pageNumber);
-    const content = await page.getTextContent();
-    const positioned: PositionedText[] = [];
-    for (const item of content.items) {
-      if (!("str" in item) || !item.str.trim()) continue;
-      positioned.push({ text: item.str.trim(), x: item.transform[4], y: item.transform[5], width: item.width, hasEol: item.hasEOL });
+  return pdfjs.getDocument({ data: Uint8Array.from(body), useWorkerFetch: false, useSystemFonts: true, useWasm: false, disableFontFace: true, stopAtErrors: true });
+}
+
+export async function extractPdfText(body: Uint8Array) {
+  const loading = await loadPdfDocument(body);
+  try {
+    const document = await loading.promise;
+    if (document.numPages > 250) {
+      throw new Error("PDF má více než povolených 250 stran.");
     }
-    pages.push({ pageNumber, text: rowsFromItems(positioned).join("\n") });
-    page.cleanup();
-  }
-  const metadata = await document.getMetadata().catch(() => null);
-  const rawTitle = metadata?.info && "Title" in metadata.info ? metadata.info.Title : undefined;
-  await loading.destroy();
-  return { pages, text: pages.map((page) => page.text).join("\n\n"), title: typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : undefined };
+    const pages: Array<{ pageNumber: number; text: string }> = [];
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+      const page = await document.getPage(pageNumber);
+      const content = await page.getTextContent();
+      const positioned: PositionedText[] = [];
+      for (const item of content.items) {
+        if (!("str" in item) || !item.str.trim()) continue;
+        positioned.push({ text: item.str.trim(), x: item.transform[4], y: item.transform[5], width: item.width, hasEol: item.hasEOL });
+      }
+      pages.push({ pageNumber, text: rowsFromItems(positioned).join("\n") });
+      page.cleanup();
+    }
+    const metadata = await document.getMetadata().catch(() => null);
+    const rawTitle = metadata?.info && "Title" in metadata.info ? metadata.info.Title : undefined;
+    return { pages, text: pages.map((page) => page.text).join("\n\n"), title: typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : undefined };
+  } finally { await loading.destroy(); }
 }
 
 async function extractWithConfiguredOcr(body: Uint8Array) {
@@ -164,23 +168,27 @@ async function extractWithConfiguredOcr(body: Uint8Array) {
   } finally { clearTimeout(timer); }
 }
 
-export async function parsePdf(context: ConnectorContext): Promise<ConnectorResult> {
-  const validHeader = hasPdfHeader(context.body);
-  if (!validHeader) throw new Error("Stažený dokument nemá platnou PDF hlavičku.");
-  // Některé úřední desky vracejí PDF pod neprůhlednou URL a občas i s obecným
-  // MIME typem. Signatura %PDF je v takovém případě autoritativnější než přípona.
+export async function parsePdf(context: ConnectorContext, { configuredOcr = true } = {}): Promise<ConnectorResult> {
+  if (!hasPdfHeader(context.body)) throw new Error("Stažený dokument nemá platnou PDF hlavičku.");
   const extracted = await extractPdfText(context.body);
-  let pages = extracted.pages;
-  let usedOcr = false;
-  if (extracted.text.replace(/\s/g, "").length < 80) {
-    const ocrPages = await extractWithConfiguredOcr(context.body);
-    if (ocrPages) { pages = ocrPages; usedOcr = true; }
+  const title = extracted.title || context.source.sourceDocumentTitle;
+  if (configuredOcr && extracted.text.replace(/\s/g, "").length < 80) {
+    const pages = await extractWithConfiguredOcr(context.body);
+    if (pages) return parsePdfPages(context, pages, { title, usedOcr: true });
   }
-  const documentTitle = extracted.title || context.source.sourceDocumentTitle || "Oficiální PDF dokument";
+  return parsePdfPages(context, extracted.pages, { title });
+}
+
+export async function parsePdfPages(
+  context: ConnectorContext,
+  pages: Array<{ pageNumber: number; text: string }>,
+  { title, usedOcr = false }: { title?: string; usedOcr?: boolean } = {},
+): Promise<ConnectorResult> {
+  const documentTitle = title || context.source.sourceDocumentTitle || "Oficiální PDF dokument";
   const documentAcademicYear = context.source.academicYear || academicYearFromText(`${documentTitle}\n${pages.map((page) => page.text).join("\n")}`);
   const effectiveContext: ConnectorContext = { ...context, source: { ...context.source, academicYear: documentAcademicYear } };
   const completeText = pages.map((page) => page.text).join("\n");
-  const subjectPlan = await parseSubjectExamPlanText(completeText, effectiveContext, { documentTitle, usedOcr, sourcePage: pages[0]?.pageNumber || 1 });
+  const subjectPlan = await parseSubjectExamPlanText(completeText, effectiveContext, { documentTitle, usedOcr, pages });
   if (subjectPlan) return subjectPlan;
   const results = await Promise.all(pages.map((page) => parsePdfExtractedText(page.text, effectiveContext, documentTitle, page.pageNumber, { usedOcr, documentAcademicYear, suppressWarnings: true })));
   const events = deduplicatePdfEvents(results.flatMap((result) => result.events));

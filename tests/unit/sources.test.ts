@@ -15,7 +15,7 @@ import { academicYearsFromText, discoverAcademicDocument, discoverPaginationUrls
 import type { ConnectorContext, NormalizedEvent } from "@/lib/sources/types";
 import { fitCalendarSourceForYear, fsiCalendarSourceForYear, inspectConnectorResult, inspectSourcePayload } from "@/lib/sources/validation";
 import { sourceRunMayArchive } from "@/lib/sources/publish-policy";
-import { fetchSourcePayload } from "@/lib/sources/payload";
+import { fetchSourcePayload, sampleAcademicDocuments } from "@/lib/sources/payload";
 import { fetchRegisteredSource } from "@/lib/sources/fetch-source";
 import { robotsAllowsPath } from "@/lib/sources/robots";
 
@@ -139,6 +139,41 @@ describe("konektory veřejných zdrojů", () => {
     expect(result.events).toHaveLength(2);
     expect(result.events.every((event) => event.status === "approved" && event.confidence >= .95)).toBe(true);
   });
+  it("pilot po hlavním PDF projde další současné přílohy a přeskočí zakázané a staré", async () => {
+    const source = contentSources.find(item => item.id === "src-vut-fekt")!;
+    const origin = new URL(source.sourceUrl).origin;
+    const detail = `${origin}/harmonogram-2026-27`;
+    const main = `${origin}/harmonogram-hlavni-2026-27.pdf`;
+    const blocked = `${origin}/studijni-terminy-2026-27.pdf`;
+    const supplement = `${origin}/harmonogram-priloha-2026-27.pdf`;
+    const pdf = await readFile("tests/fixtures/calendar-text.pdf");
+    const html = (value: string) => new Response(value, { headers: { "content-type": "text/html" } });
+    const requested: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      requested.push(url.href);
+      if (url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /studijni-terminy", { headers: { "content-type": "text/plain" } });
+      if (url.href === source.sourceUrl) return html(`<a href="${detail}">Harmonogram akademického roku 2026/27</a>`);
+      if (url.href === detail) return html(`<h1>Harmonogram akademického roku 2026/27</h1>
+        <a href="${main}">Harmonogram akademického roku 2026/27</a>
+        <a href="${blocked}">Studijní termíny pro doktorandy 2026/27</a>
+        <a href="${supplement}">Příloha pro letní semestr 2026/27</a>
+        <a href="/bakalarske-studium/podavani-prihlasek-a-dulezite-terminy/">Podávání přihlášek a důležité termíny</a>
+        <a href="/harmonogram-2025-26.pdf">Harmonogram akademického roku 2025/26</a>`);
+      if (url.href === main || url.href === supplement) return new Response(Uint8Array.from(pdf), { headers: { "content-type": "application/pdf" } });
+      throw new Error(`Neočekávaný odkaz ${url.href}`);
+    }));
+    const date = new Date("2026-10-12T10:00:00Z");
+    const original = await fetchSourcePayload(source, {}, date);
+    const samples = [];
+    for await (const sample of sampleAcademicDocuments(source, date)) samples.push(sample);
+    expect(samples).toHaveLength(3);
+    expect(samples[0]).toMatchObject({ rank: 1, payload: { fetched: { finalUrl: original.fetched.finalUrl } } });
+    expect(samples).toContainEqual(expect.objectContaining({ url: blocked, error: expect.stringContaining("robots.txt") }));
+    expect(samples).toContainEqual(expect.objectContaining({ payload: expect.objectContaining({ fetched: expect.objectContaining({ finalUrl: supplement }) }) }));
+    expect(requested).not.toContain(blocked);
+    expect(requested.some(url => url.includes("2025-26") || url.includes("podavani-prihlasek"))).toBe(false);
+  });
 });
 
 describe("robots.txt", () => {
@@ -185,6 +220,12 @@ describe("robots.txt", () => {
 
 describe("časová normalizace Europe/Prague", () => {
   it("respektuje letní a zimní čas", () => { expect(zonedDateTimeToIso(2026, 9, 14)).toBe("2026-09-13T22:00:00.000Z"); expect(zonedDateTimeToIso(2027, 1, 4)).toBe("2027-01-03T23:00:00.000Z"); });
+  it("zachová oba dny zkráceného prosincového rozsahu", () => {
+    const expected = { start: "2026-12-13T23:00:00.000Z", end: "2026-12-18T22:59:00.000Z", allDay: true };
+    expect(parseCzechDateRange("14. – 18. prosince 2026 zkouškové období")).toEqual(expected);
+    expect(parseCzechDateRange("14.–18. 12. 2026")).toEqual(expected);
+    expect(parseCzechDateRange("28.–30. února 2026")).toBeNull();
+  });
   it("čte český rozsah přes hranici roku", () => { expect(parseCzechDateRange("21. 12. 2026 - 5. 2. 2027")).toMatchObject({ start: "2026-12-20T23:00:00.000Z", allDay: true }); });
 });
 

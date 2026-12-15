@@ -38,7 +38,7 @@ export function isSubjectExamPlanText(text: string) {
 export async function parseSubjectExamPlanText(
   text: string,
   context: ConnectorContext,
-  options: { documentTitle?: string; usedOcr?: boolean; sourcePage?: number } = {},
+  options: { documentTitle?: string; usedOcr?: boolean; pages?: { pageNumber: number; text: string }[] } = {},
 ): Promise<ConnectorResult | null> {
   const normalized = text.replace(/\u00ad/g, "").replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").trim();
   if (!isSubjectExamPlanText(normalized)) return null;
@@ -51,14 +51,17 @@ export async function parseSubjectExamPlanText(
     : documentTitleMatch?.[0]?.replace(/\s+/g, " ").trim() || "Časový plán zkoušek";
   if (!academicYear) return { events: [], warnings: ["Plán zkoušek neobsahuje jednoznačný akademický rok."], sourceText: normalized, documentTitle, extractionMethod: options.usedOcr ? "ocr" : "native_text" };
 
-  const lines = normalized.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const lines = (options.pages || [{ pageNumber: 1, text }]).flatMap(({ pageNumber, text }) =>
+    text.replace(/\u00ad/g, "").replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").split(/\r?\n/)
+      .map(line => ({ line: line.trim(), pageNumber })).filter(entry => entry.line),
+  );
   const headerYear = Number(normalized.match(/Termín\s+zkoušky\s+(20\d{2})/i)?.[1] || Number(academicYear.slice(0, 4)) + 1);
   const sourceUpdatedAt = sourcePublicationDate(normalized);
   const automatic = !options.usedOcr && academicYear === expectedYear;
   const events: NormalizedEvent[] = [];
   let studyYear: StudyYear | undefined;
 
-  for (const line of lines) {
+  for (const { line, pageNumber } of lines) {
     const studyYearMatch = line.match(/\b([1-6])\.\s*ročník\b/i);
     if (studyYearMatch && validStudyYear(Number(studyYearMatch[1]))) studyYear = Number(studyYearMatch[1]) as StudyYear;
 
@@ -96,7 +99,7 @@ export async function parseSubjectExamPlanText(
         status: automatic ? "approved" : "pending",
         lastVerifiedAt: context.checkedAt,
         sourceDocumentTitle: documentTitle,
-        sourcePage: options.sourcePage || 1,
+        sourcePage: pageNumber,
         originalText: line,
       });
     }

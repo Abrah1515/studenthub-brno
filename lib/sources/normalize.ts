@@ -78,6 +78,19 @@ export function parseCzechDateRange(input: string, defaultYear = 2026) {
     const endYear = Number(words[6]); const startYear = words[3] ? Number(words[3]) : startMonth > endMonth ? endYear - 1 : endYear;
     return { start: zonedDateTimeToIso(startYear, startMonth, Number(words[1])), end: zonedDateTimeToIso(endYear, endMonth, Number(words[4]), 23, 59), allDay: true };
   }
+  // Czech schedules often write both days with a single month and year.
+  const sameMonth = clean.match(/\b(\d{1,2})\.\s*-\s*(\d{1,2})\.\s*(?:(\d{1,2})\.|([\p{L}]+))\s*(\d{4})\b/iu);
+  if (sameMonth) {
+    const [, firstDay, lastDay, numericMonth, namedMonth, fullYear] = sameMonth;
+    const month = numericMonth ? Number(numericMonth) : czechMonths[namedMonth.toLocaleLowerCase("cs-CZ")];
+    const year = Number(fullYear);
+    const start = Number(firstDay);
+    const end = Number(lastDay);
+    if (!month || month > 12 || start < 1 || start > end || end > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
+    // Do not mistake the month of an explicitly written start date for a day.
+    if (/\d{1,2}\.\s*$/.test(clean.slice(0, sameMonth.index))) return null;
+    return { start: zonedDateTimeToIso(year, month, start), end: zonedDateTimeToIso(year, month, end, 23, 59), allDay: true };
+  }
   const singleNumeric = clean.match(/(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/);
   if (singleNumeric) return { start: zonedDateTimeToIso(Number(singleNumeric[3]), Number(singleNumeric[2]), Number(singleNumeric[1])), allDay: true };
   const singleWord = clean.match(/(\d{1,2})\.\s*([\p{L}]+)\s*(\d{4})/iu);
