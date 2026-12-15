@@ -18,24 +18,72 @@ function uploadListing(form: FormData, onProgress: (value: number) => void) {
   return new Promise<{ ok: boolean; status: number; payload: Record<string, unknown> }>((resolve) => { const xhr = new XMLHttpRequest(); xhr.open("POST", "/api/marketplace/listings"); xhr.upload.addEventListener("progress", (event) => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)); }); xhr.addEventListener("load", () => { let payload: Record<string, unknown> = {}; try { payload = JSON.parse(xhr.responseText); } catch {} resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, payload }); }); xhr.addEventListener("error", () => resolve({ ok: false, status: 0, payload: { message: "Spojení se serverem selhalo." } })); xhr.send(form); });
 }
 
-export function MarketplaceListingForm({ city }: { city: City }) {
+function draftValues(input: unknown): Partial<MarketplaceListingFormInput> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const omit = ["cityId", "company", "copyrightConfirmed", "ownNotesConfirmed"];
+  return Object.fromEntries(Object.entries(input).filter(([name, value]) =>
+    Object.hasOwn(marketplaceListingSchema.shape, name) && !omit.includes(name)
+    && (typeof value === "string" || (typeof value === "number" && Number.isFinite(value)))));
+}
+
+export function MarketplaceListingForm({ city, ownerId }: { city: City; ownerId: string }) {
+  const draftKey = `studenthub-marketplace-draft-v2:${ownerId}:${city.id}`;
+  const [savedDraft, setSavedDraft] = useState<Partial<MarketplaceListingFormInput> | null>(null);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const lastSaved = useRef<string | null>(null);
   const catalog = useAcademicCatalog(); const preference = useStudentPreference(catalog); const [photos, setPhotos] = useState<File[]>([]); const [photoError, setPhotoError] = useState(""); const [serverError, setServerError] = useState(""); const [progress, setProgress] = useState(0); const [success, setSuccess] = useState<{ message: string; href?: string } | null>(null); const initialized = useRef(false);
   const { register, handleSubmit, setValue, reset, getValues, control, formState: { errors, isSubmitting } } = useForm<MarketplaceListingFormInput, unknown, MarketplaceListingInput>({ resolver: zodResolver(marketplaceListingSchema), defaultValues: { cityId: city.id, listingType: "offer", category: "textbook", title: "", shortDescription: "", description: "", priceMode: "fixed", priceScope: "item", universityId: "", facultyId: "", studyProgram: "", subjectName: "", subjectCode: "", teacherName: "", semester: "not_applicable", academicYear: "2026/2027", materialFormat: "printed", itemCondition: "used", handoffMethod: "in_person", handoffLocation: "", copyrightConfirmed: false, ownNotesConfirmed: false, company: "" } });
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return;
+      const saved = draftValues(JSON.parse(raw));
+      if (Object.keys(saved).length) { lastSaved.current = raw; setSavedDraft(saved); }
+    } catch { setStorageFailed(true); }
+  }, [draftKey]);
+  function saveDraft() {
+    try {
+      const raw = JSON.stringify(draftValues(getValues()));
+      localStorage.setItem(draftKey, raw);
+      lastSaved.current = raw;
+      setStorageFailed(false);
+    } catch { setStorageFailed(true); }
+  }
+  function clearDraft() {
+    try { if (localStorage.getItem(draftKey) === lastSaved.current) localStorage.removeItem(draftKey); }
+    catch { setStorageFailed(true); }
+    lastSaved.current = null;
+    setSavedDraft(null);
+  }
+  function resumeDraft() {
+    initialized.current = true;
+    reset({ ...getValues(), ...savedDraft, cityId: city.id, company: "", copyrightConfirmed: false, ownNotesConfirmed: false });
+    setSavedDraft(null);
+  }
   const universityId = useWatch({ control, name: "universityId" }); const category = useWatch({ control, name: "category" }); const format = useWatch({ control, name: "materialFormat" }); const itemCondition = useWatch({ control, name: "itemCondition" }); const priceMode = useWatch({ control, name: "priceMode" }); const listingType = useWatch({ control, name: "listingType" });
   useEffect(() => {
-    if (initialized.current || !preference.completed) return;
+    if (initialized.current || !preference.completed || preference.cityId !== city.id) return;
     initialized.current = true;
     reset({ ...getValues(), universityId: preference.universityId || "", facultyId: preference.facultyId || "", ...(preference.studyYear ? { recommendedYear: preference.studyYear } : {}) });
-  }, [getValues, preference, reset]);
+  }, [city.id, getValues, preference, reset]);
   useEffect(() => { if (format === "digital" && itemCondition) setValue("itemCondition", ""); else if (format !== "digital" && !itemCondition) setValue("itemCondition", "used"); }, [format, itemCondition, setValue]);
   const previews = useMemo(() => photos.map((file) => ({ file, url: URL.createObjectURL(file) })), [photos]);
   useEffect(() => () => previews.forEach((item) => URL.revokeObjectURL(item.url)), [previews]);
   const universityRegistration = register("universityId"); const facultyOptions = catalog.faculties.filter((faculty) => faculty.universityId === universityId && faculty.active);
   function choosePhotos(list: FileList | null) { setPhotoError(""); const next = [...photos, ...Array.from(list || [])]; if (next.length > 3) { setPhotoError("Lze přidat nejvýše tři fotografie."); return; } if (next.some((file) => file.size > 5 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type))) { setPhotoError("Fotografie musí být JPEG, PNG nebo WebP do 5 MB. SVG, PDF a dokumenty nejsou povoleny."); return; } setPhotos(next); }
-  async function submit(values: MarketplaceListingInput) { setServerError(""); setProgress(1); sessionStorage.setItem("studenthub-marketplace-draft", JSON.stringify(values)); const form = new FormData(); Object.entries(values).forEach(([key, value]) => { if (value !== undefined) form.set(key, String(value)); }); photos.forEach((photo) => form.append("photos", photo)); const result = await uploadListing(form, setProgress); if (!result.ok) { const issues = result.payload.issues && typeof result.payload.issues === "object" ? Object.values(result.payload.issues as Record<string, string[]>).flat().join(" ") : ""; setServerError(String(result.payload.message || issues || "Inzerát se nepodařilo uložit.")); setProgress(0); return; } sessionStorage.removeItem("studenthub-marketplace-draft"); setProgress(100); setSuccess({ message: String(result.payload.message), href: typeof result.payload.href === "string" ? result.payload.href : undefined }); reset(); setPhotos([]); }
+  async function submit(values: MarketplaceListingInput) { setServerError(""); setProgress(1); saveDraft(); const form = new FormData(); Object.entries(values).forEach(([key, value]) => { if (value !== undefined) form.set(key, String(value)); }); photos.forEach((photo) => form.append("photos", photo)); const result = await uploadListing(form, setProgress); if (!result.ok) { const issues = result.payload.issues && typeof result.payload.issues === "object" ? Object.values(result.payload.issues as Record<string, string[]>).flat().join(" ") : ""; setServerError(String(result.payload.message || issues || "Inzerát se nepodařilo uložit.")); setProgress(0); return; } clearDraft(); setProgress(100); setSuccess({ message: String(result.payload.message), href: typeof result.payload.href === "string" ? result.payload.href : undefined }); reset(); setPhotos([]); }
   const issueMessages = Object.values(errors).map((issue) => issue?.message).filter(Boolean) as string[];
   if (success) return <section className="marketplace-form-success success-state" role="status"><CheckCircle2 size={38} /><h2>Inzerát je zveřejněný</h2><p>{success.message}</p>{success.href && <Link className="button button-primary" href={success.href}>Zobrazit inzerát</Link>}<Link className="button button-secondary" href={`/${city.slug}/burza`}>Zpět do burzy</Link></section>;
-  return <form className="marketplace-form" onSubmit={handleSubmit(submit)} noValidate>
+  if (savedDraft) return <section className="empty-state">
+    <h2>Rozepsaný inzerát</h2>
+    <p>{savedDraft.title || "Máte uložený text inzerátu."} Fotografie po návratu vyberte znovu.</p>
+    <div className="card-actions">
+      <button type="button" className="button button-primary" onClick={resumeDraft}>Pokračovat v inzerátu</button>
+      <button type="button" className="button button-secondary" onClick={clearDraft}>Zahodit koncept</button>
+    </div>
+  </section>;
+  return <form className="marketplace-form" onChange={saveDraft} onSubmit={event => void handleSubmit(submit)(event)} noValidate>
+    {storageFailed && <p role="status">Prohlížeč nemůže uložit koncept. Nechte formulář otevřený až do odeslání.</p>}
     {issueMessages.length > 0 && <div className="form-error-summary" role="alert"><AlertTriangle size={18} /><div><strong>Zkontrolujte formulář</strong><ul>{[...new Set(issueMessages)].map((message) => <li key={message}>{message}</li>)}</ul></div></div>}
     <fieldset><legend>Co chcete zveřejnit</legend><div className="form-grid"><label><span>Typ inzerátu *</span><select {...register("listingType")}>{marketplaceListingTypes.map((value) => <option value={value} key={value}>{marketplaceLabels.listingType[value]}</option>)}</select></label><label><span>Kategorie *</span><select {...register("category")}>{marketplaceCategories.map((value) => <option value={value} key={value}>{marketplaceLabels.category[value]}</option>)}</select></label><label className="form-span"><span>Název *</span><input maxLength={140} {...register("title")} placeholder="Např. Lineární algebra – učebnice" /></label><label className="form-span"><span>Krátký popis *</span><input maxLength={240} {...register("shortDescription")} placeholder="Jedna věta viditelná na kartě" /></label><label className="form-span"><span>Úplný popis *</span><textarea rows={7} maxLength={3000} {...register("description")} placeholder="Stav, obsah, vydání a vše důležité pro zájemce. Nevkládejte kontaktní údaje." /></label></div></fieldset>
     <fieldset><legend>Cena</legend><div className="form-grid"><label><span>Způsob ceny *</span><select {...register("priceMode")}><option value="fixed">Pevná cena</option><option value="free">Zdarma</option>{listingType === "wanted" && <option value="negotiable">Dohodou</option>}</select></label><label><span>Cena v Kč</span><input type="number" min="0" step="1" disabled={priceMode !== "fixed"} {...register("priceAmount", { setValueAs: (value) => value === "" ? undefined : Number(value) })} /></label><label><span>Cena platí *</span><select {...register("priceScope")}><option value="item">Za jeden kus</option><option value="bundle">Za celý balíček</option></select></label></div><p className="field-help">StudentHub nepřijímá platby, nedrží rezervace peněz a nepočítá provizi.</p></fieldset>

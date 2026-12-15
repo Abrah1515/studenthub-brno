@@ -1,4 +1,5 @@
 import "server-only";
+import { listingBlockedProfiles } from "@/lib/listing-visibility";
 
 import { createHash, randomUUID } from "node:crypto";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
@@ -82,7 +83,6 @@ export async function sanitizeAndUploadHousingPhoto(file:File,listingId:string,s
 export async function removeHousingPhotos(paths:unknown[]){if(!isSupabaseConfigured())return;const safe=paths.filter((path):path is string=>typeof path==="string"&&/^[a-f0-9-]{36}\/[a-f0-9-]{36}\.webp$/.test(path));if(safe.length)await createServiceClient().storage.from(housingImageBucket).remove(safe);}
 async function signedPhotos(rows:Record<string,unknown>[]):Promise<Array<Record<string,unknown>&{signedUrl?:string}>>{if(!rows.length)return[];const client=createServiceClient();const paths=rows.map((row)=>String(row.storage_path));const{data}=await client.storage.from(housingImageBucket).createSignedUrls(paths,3600);const urls=new Map((data||[]).map((item)=>[item.path,item.signedUrl]));return rows.map((row)=>{const signedUrl=urls.get(String(row.storage_path));return{...row,...(signedUrl?{signedUrl}: {})};});}
 
-async function blockedProfileIds(viewerId?:string){if(!viewerId)return new Set<string>();const {data}=await createServiceClient().from("profile_blocks").select("blocker_id,blocked_id").or(`blocker_id.eq.${viewerId},blocked_id.eq.${viewerId}`);return new Set((data||[]).map((row)=>String(row.blocker_id)===viewerId?String(row.blocked_id):String(row.blocker_id)));}
 export async function getPublicHousingListings(cityId="brno",viewerId?:string,listingId?:string):Promise<HousingListing[]>{
   if (!isSupabaseConfigured()) return [];
   if (listingId && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(listingId)) return [];
@@ -92,7 +92,7 @@ export async function getPublicHousingListings(cityId="brno",viewerId?:string,li
   if (listingId) query = query.eq("id", listingId);
   const { data: rows, error } = await query.order("published_at", { ascending: false });
   if (error) throw error;
-  const blocked=await blockedProfileIds(viewerId);const visible=(rows||[]).filter((row)=>!blocked.has(String(row.author_id)));const ids=visible.map((row)=>String(row.id));const photoResult=ids.length?await client.from("housing_photos").select("*").in("listing_id",ids):{data:[]};const photos=await signedPhotos((photoResult.data||[]) as Record<string,unknown>[]);const identities=await publicIdentityForRows(visible.map((row)=>row.author_id),viewerId);
+  const blocked=await listingBlockedProfiles(viewerId, "housing");const visible=(rows||[]).filter((row)=>!blocked.has(String(row.author_id)));const ids=visible.map((row)=>String(row.id));const photoResult=ids.length?await client.from("housing_photos").select("*").in("listing_id",ids):{data:[]};const photos=await signedPhotos((photoResult.data||[]) as Record<string,unknown>[]);const identities=await publicIdentityForRows(visible.map((row)=>row.author_id),viewerId);
   const result:HousingListing[]=[];for(const row of visible){const item=publicHousingListing(row,photos.filter((photo)=>photo.listing_id===row.id));if(item)result.push({...item,author:identities.get(String(row.author_id))||legacyProfileIdentity,owned:row.author_id===viewerId,chatAvailable:Boolean(viewerId&&row.author_id!==viewerId)});}return result;
 }
 export async function getPublicHousingListing(id:string,viewerId?:string,cityId="brno"){const rows=await getPublicHousingListings(cityId,viewerId,id);return rows[0]||null;}

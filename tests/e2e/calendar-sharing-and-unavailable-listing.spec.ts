@@ -77,3 +77,70 @@ test("stažený inzerát vede na další nabídky ve stejném městě", async ({
     await expect(page).toHaveURL(url => url.pathname === section);
   }
 });
+
+test("přepnutí města zachová komunitní víkend a cenu, nepřenese cizí fakultu", async ({ page }) => {
+  await calendar(page);
+  await page.goto("/brno/kalendar?view=community&price=free&time=weekend&university=vut&faculty=vut-fekt");
+  const switcher = page.getByRole("combobox", { name: "Změnit město" });
+  if (await switcher.isVisible()) await switcher.selectOption("praha");
+  else {
+    await page.getByRole("button", { name: "Otevřít nabídku" }).click();
+    await page.getByRole("link", { name: "Změnit město" }).filter({ visible: true }).click();
+    await page.getByRole("link", { name: "Otevřít StudentHub Praha" }).click();
+  }
+  await expect(page).toHaveURL(url => url.pathname === "/praha/kalendar" && url.searchParams.get("price") === "free"
+    && url.searchParams.get("time") === "weekend" && !url.searchParams.has("university") && !url.searchParams.has("faculty"));
+  await expect(page.getByRole("tab", { name: "Co se děje" })).toHaveAttribute("aria-selected", "true");
+});
+
+test("Moje při chybě přihlášení neukazuje veřejné akce a vrací na vlastní kalendář", async ({ page }) => {
+  await calendar(page);
+  await page.route("**/api/community-events?*scope=mine*", route => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/brno/kalendar?view=community");
+  const card = page.locator("article.community-event-card");
+  await expect(card.first()).toBeVisible();
+  await page.getByRole("button", { name: "Moje", exact: true }).click();
+  await expect(page.getByText("Pro zobrazení vlastních akcí se přihlaste.")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  const login = page.locator(".community-events").getByRole("link", { name: "Přihlásit se", exact: true });
+  await login.click();
+  await expect(page).toHaveURL(url => url.pathname === "/ucet/prihlaseni" && url.searchParams.has("next"));
+  const next = new URL(page.url()).searchParams.get("next");
+  expect(next).toBe("/brno/kalendar?view=community&scope=mine");
+  await page.unroute("**/api/community-events?*scope=mine*");
+  await page.route("**/api/community-events?*scope=mine*", route => route.fulfill({ json: { items: [] } }));
+  await page.goto(next!);
+  await expect(page.getByRole("button", { name: "Moje", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Nemáte žádnou vlastní akci")).toBeVisible();
+});
+
+test("výpadek zájmu zachová stav, opakování a obnovení načte potvrzenou volbu", async ({ page }) => {
+  await calendar(page);
+  let available = false;
+  let interested = false;
+  await page.route("**/api/community-events?*", route => route.fulfill({ json: { items: [{
+    id: "interest-qa", title: "Test zájmu", description: "Testovací akce", category: "Kultura", venue: "Klub",
+    startsAt: "2026-12-06T15:00:00Z", isFree: true, interested, interestCount: Number(interested),
+  }] } }));
+  await page.route("**/api/community-events/interest-qa/interest", route => {
+    if (!available) return route.fulfill({ status: 503, json: {} });
+    interested = route.request().postDataJSON().interested;
+    return route.fulfill({ json: { interested, count: Number(interested), growth: Number(interested) } });
+  });
+  await page.goto("/brno/kalendar?view=community");
+  const button = page.getByRole("button", { name: /Mám zájem/ });
+  await button.click();
+  await expect(page.locator("article.community-event-card").getByRole("alert")).toContainText("Změnu zájmu");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await expect(button).toContainText("0");
+  available = true;
+  await page.getByRole("button", { name: "Zkusit znovu" }).click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(button).toContainText("1");
+  available = false;
+  await button.click();
+  await expect(page.locator("article.community-event-card").getByRole("alert")).toContainText("Změnu zájmu");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+});

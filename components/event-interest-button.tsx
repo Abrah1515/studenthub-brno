@@ -1,13 +1,42 @@
 "use client";
 
 import { Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-const storageKey = "studenthub-event-interests-v1";
-function stored() { try { const value = JSON.parse(localStorage.getItem(storageKey) || "[]"); return Array.isArray(value) ? value as string[] : []; } catch { return []; } }
-export function EventInterestButton({ eventId, initialCount = 0, onCount }: { eventId: string; initialCount?: number; onCount?: (count: number, growth: number) => void }) {
-  const [interested, setInterested] = useState(false); const [count, setCount] = useState(initialCount); const [busy, setBusy] = useState(false);
-  useEffect(() => setInterested(stored().includes(eventId)), [eventId]);
-  async function toggle() { const next = !interested; setInterested(next); setCount((value) => Math.max(0, value + (next ? 1 : -1))); setBusy(true); const values = stored().filter((id) => id !== eventId); if (next) values.push(eventId); localStorage.setItem(storageKey, JSON.stringify(values)); const response = await fetch(`/api/community-events/${eventId}/interest`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ interested: next }) }).catch(() => null); if (response?.ok) { const payload = await response.json(); setCount(payload.count); onCount?.(payload.count, payload.growth); } setBusy(false); }
-  return <button type="button" className={`button button-secondary ${interested ? "is-active" : ""}`} aria-pressed={interested} disabled={busy} onClick={toggle}><Users size={16} fill={interested ? "currentColor" : "none"} />{interested ? "Mám zájem" : "Mám zájem"}<span aria-label={`${count} zájemců`}>{count}</span></button>;
+type Props = {
+  eventId: string;
+  interested: boolean;
+  count: number;
+  disabled: boolean;
+  onConfirmed: (interested: boolean, count: number, growth: number) => void;
+};
+
+export function EventInterestButton({ eventId, interested, count, disabled, onConfirmed }: Props) {
+  const [busy, setBusy] = useState(false);
+  const [failedChoice, setFailedChoice] = useState<boolean | null>(null);
+  async function save(next: boolean) {
+    setBusy(true);
+    setFailedChoice(null);
+    try {
+      const response = await fetch(`/api/community-events/${eventId}/interest`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ interested: next }),
+      });
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (result.interested !== next || !Number.isFinite(result.count) || !Number.isFinite(result.growth)) throw new Error();
+      onConfirmed(result.interested, result.count, result.growth);
+    } catch {
+      setFailedChoice(next);
+    } finally { setBusy(false); }
+  }
+  return <>
+    <button type="button" className={`button button-secondary ${interested ? "is-active" : ""}`}
+      aria-pressed={interested} aria-busy={busy} disabled={disabled || busy} onClick={() => void save(!interested)}>
+      <Users size={16} fill={interested ? "currentColor" : "none"} />Mám zájem
+      <span aria-label={`${count} zájemců`}>{count}</span>
+    </button>
+    {failedChoice !== null && <div role="alert" className="error-state">Změnu zájmu se nepodařilo potvrdit.{" "}
+      <button type="button" className="text-link" onClick={() => void save(failedChoice)}>Zkusit znovu</button>
+    </div>}
+  </>;
 }

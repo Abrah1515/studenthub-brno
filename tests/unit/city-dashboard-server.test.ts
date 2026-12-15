@@ -4,6 +4,9 @@ import { CityDashboardActivitySections } from "@/components/city-dashboard-activ
 import { brnoCity } from "@/lib/cities";
 import { createClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { getPublicMarketplaceListing, getPublicMarketplaceListings } from "@/lib/marketplace-server";
+import { getPublicHousingListing, getPublicHousingListings } from "@/lib/housing-server";
+import { getListingViewer, listingBlockedProfiles, listingReadError, ListingVisibilityUnavailable } from "@/lib/listing-visibility";
 import { getCityDashboardPreviews } from "@/lib/city-dashboard-server";
 import { createServiceClient } from "@/lib/supabase-server";
 import { getCurrentUser } from "@/lib/user-auth";
@@ -51,7 +54,7 @@ function setup(viewer: string | null, fail?: string) {
       rows = rows.filter(row => (row.ends_at || row.starts_at)! >= now);
     }
     const offset = Number(params.get("offset") || 0);
-    const page = rows.slice(offset, offset + Number(params.get("limit")));
+    const page = rows.slice(offset, offset + Number(params.get("limit") || rows.length));
     return Response.json(page, { headers: { "content-range": `*/${rows.length}` } });
   } } });
   vi.mocked(createServiceClient).mockReturnValue(client);
@@ -93,5 +96,36 @@ describe("serverový výběr pro městský přehled", () => {
     const result = await getCityDashboardPreviews("brno");
     expect(result.unavailable).toHaveLength(5);
     for (const key of result.unavailable) expect(result[key]).toEqual([]);
+  });
+});
+
+describe("viditelnost inzerátů ve stejném městě", () => {
+  it("odliší směry blokace na Burze a v Bydlení a čistý profil druhého studenta", async () => {
+    setup("student");
+    expect(await listingBlockedProfiles("student", "marketplace")).toEqual(new Set(["blocked"]));
+    expect(await listingBlockedProfiles("student", "housing")).toEqual(new Set(["blocked", "reverse"]));
+    expect(await listingBlockedProfiles("other", "housing")).toEqual(new Set());
+  });
+
+  it("při nedostupné blokaci zastaví seznamy i detaily před vrácením položky", async () => {
+    const id = "8f59455c-fe63-4873-8dac-282d16c48271";
+    const requests = setup("student", "profile_blocks");
+    const row = { ...listings[0], id };
+    listings.push(row);
+    try {
+      for (const load of [
+        () => getPublicMarketplaceListings("brno", "student"), () => getPublicHousingListings("brno", "student"),
+        () => getPublicMarketplaceListing(id, "student", "brno"), () => getPublicHousingListing(id, "student", "brno"),
+      ]) await expect(load()).rejects.toBeInstanceOf(ListingVisibilityUnavailable);
+      expect(requests.some(url => url.pathname.endsWith("_photos"))).toBe(false);
+      const response = listingReadError(new ListingVisibilityUnavailable());
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+    } finally { listings.pop(); }
+  });
+
+  it("při výpadku ověření účtu nerozpozná přihlášeného studenta jako hosta", async () => {
+    vi.mocked(getCurrentUser).mockRejectedValueOnce(new Error("offline"));
+    await expect(getListingViewer()).rejects.toBeInstanceOf(ListingVisibilityUnavailable);
   });
 });

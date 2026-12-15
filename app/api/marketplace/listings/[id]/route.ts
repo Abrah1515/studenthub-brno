@@ -1,3 +1,4 @@
+import { getListingViewer, listingReadError } from "@/lib/listing-visibility";
 import { NextResponse } from "next/server";
 import { deleteRecord, listRecords, updateRecord } from "@/lib/data-store";
 import { cleanMarketplaceText, consumeMarketplaceLimit, getOwnedMarketplaceListings, getPublicMarketplaceListing, prohibitedMarketplaceReason, recordMarketplaceHistory, removeMarketplacePhotos } from "@/lib/marketplace-server";
@@ -10,12 +11,14 @@ function managedItem(row: Record<string, unknown>) { return Object.fromEntries(O
 async function ownedItem(id: string) { const account = await getCurrentAccount(); const row = (await listRecords("marketplace_listings", { id }))[0]; return account?.complete && account.accountStatus === "active" && row?.seller_id === account.id ? row : null; }
 
 export async function GET(_request: Request, context: Context) {
-  const id = (await context.params).id;
-  const account = await getCurrentAccount();
-  if (account) {
-    const row = await ownedItem(id); if (row) { const owned = (await getOwnedMarketplaceListings(account.id)).find((item) => item.id === id); return NextResponse.json({ item: { ...managedItem(row), photos: owned?.photos || [] } }, { headers: { "Cache-Control": "private, no-store" } }); }
-  }
-  const item = await getPublicMarketplaceListing(id, account?.id); return item ? NextResponse.json({ item }, { headers: { "Cache-Control": "private, no-store" } }) : NextResponse.json({ message: "Inzerát nebyl nalezen." }, { status: 404 });
+  try {
+    const id = (await context.params).id;
+    const account = await getListingViewer();
+    if (account) {
+      const row = await ownedItem(id); if (row) { const owned = (await getOwnedMarketplaceListings(account.id)).find((item) => item.id === id); return NextResponse.json({ item: { ...managedItem(row), photos: owned?.photos || [] } }, { headers: { "Cache-Control": "private, no-store" } }); }
+    }
+    const item = await getPublicMarketplaceListing(id, account?.id); return item ? NextResponse.json({ item }, { headers: { "Cache-Control": "private, no-store" } }) : NextResponse.json({ message: "Inzerát nebyl nalezen." }, { status: 404 });
+  } catch (error) { return listingReadError(error); }
 }
 
 export async function PATCH(request: Request, context: Context) {

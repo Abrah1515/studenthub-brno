@@ -260,16 +260,17 @@ export function HousingExplorer({
     setLoadState("loading");
     const query = new URLSearchParams(window.location.search);
     query.set("city", city.id);
-    const response = await fetch(`/api/housing/listings?${query}`, {
-      cache: "no-store",
-    });
-    if (!response.ok) {
+    try {
+      const response = await fetch(`/api/housing/listings?${query}`, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!Array.isArray(data.items)) throw new Error();
+      setItems(data.items);
+      setLoadState("ready");
+    } catch {
+      setItems([]);
       setLoadState("error");
-      return;
     }
-    const data = await response.json();
-    setItems(data.items);
-    setLoadState("ready");
   }
   const visible = useMemo(
     () =>

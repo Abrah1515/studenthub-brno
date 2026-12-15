@@ -28,7 +28,7 @@ function InactiveCity({ city }: { city: CityEdition }) {
   </article>;
 }
 
-export function CitySelectorPage() {
+export function CitySelectorPage({ destinations = {} }: { destinations?: Record<string, `/${string}`> } = {}) {
   return <main id="hlavni-obsah" className="city-selection-page">
     <header className="city-selection-heading">
       <span className="city-selection-kicker"><MapPinned size={18} />Studentský život na jednom místě</span>
@@ -37,7 +37,7 @@ export function CitySelectorPage() {
       <p>Termíny, užitečná místa, komunita a praktické studentské služby přehledně podle města.</p>
     </header>
     <section className="city-selection-grid" aria-label="Výběr města">
-      {cityEditions.map((city) => city.active && city.href ? <ActiveCity city={city as CityEdition & { href: `/${string}` }} key={city.slug} /> : <InactiveCity city={city} key={city.slug} />)}
+      {cityEditions.map((city) => city.active && city.href ? <ActiveCity city={{ ...city, href: destinations[city.slug] || city.href }} key={city.slug} /> : <InactiveCity city={city} key={city.slug} />)}
     </section>
     <footer className="city-selection-footer"><InviteButton /><p>StudentHub je nezávislý studentský projekt a není oficiální službou žádné vysoké školy.</p><LegalLinks includeCookieSettings /></footer>
   </main>;

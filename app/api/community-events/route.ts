@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { communityEventFingerprint, publicCommunityEvent, removeCommunityImage, sanitizeAndUploadCommunityImage, sanitizePlainText } from "@/lib/community-events";
 import { defaultCitySlug } from "@/lib/cities";
 import { getPublishedCity } from "@/lib/city-data";
-import { insertRecord, listRecords } from "@/lib/data-store";
+import { installationIdentity } from "@/lib/installation";
+import { insertRecord, listRecords, listWatcherRecords } from "@/lib/data-store";
 import { legacyProfileIdentity, publicIdentityForRows } from "@/lib/profile-server";
 import { getCommunityEvents } from "@/lib/public-data";
 import { allowRequest, requestFingerprint } from "@/lib/rate-limit";
@@ -19,11 +20,19 @@ export async function GET(request: Request) {
   const viewer = await getCurrentAccount();
   if (mine) {
     if (!viewer) return NextResponse.json({ message: "Pro zobrazení vlastních akcí se přihlaste." }, { status: 401 });
-    const rows = (await listRecords("community_events")).filter((row) => row.city_id === cityId && row.author_id === viewer.id && row.status !== "deleted");
+    const rows = (await listRecords("community_events", { city_id: cityId, author_id: viewer.id })).filter(row => row.status !== "deleted");
     const identity = (await publicIdentityForRows([viewer.id], viewer.id)).get(viewer.id) || legacyProfileIdentity;
     return NextResponse.json({ items: rows.sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at))).map((row) => ({ ...publicCommunityEvent(row, identity), owned: true, status: row.status })) }, { headers: { "Cache-Control": "private, no-store" } });
   }
-  return NextResponse.json({ items: await getCommunityEvents(cityId, viewer?.id) }, { headers: { "Cache-Control": viewer ? "private, no-store" : "public, max-age=60, stale-while-revalidate=300" } });
+  const identity = installationIdentity(request);
+  const [events, installations] = await Promise.all([
+    getCommunityEvents(cityId, viewer?.id),
+    identity.isNew ? [] : listRecords("anonymous_installations", { token_hash: identity.hash }),
+  ]);
+  const interests = installations[0] ? await listWatcherRecords("community_event_interests", { installation_id: String(installations[0].id) }) : [];
+  const selected = new Set(interests.map(row => row.event_id));
+  return NextResponse.json({ items: events.map(event => ({ ...event, interested: selected.has(event.id) })) },
+    { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {

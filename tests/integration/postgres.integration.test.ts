@@ -45,7 +45,7 @@ describe("PostgreSQL migrace, seed, fixture synchronizace a RLS", () => {
         grant all on auth.sessions to service_role;
       `);
       const files = (await readdir("supabase/migrations")).filter((file) => file.endsWith(".sql")).sort();
-      expect(files).toHaveLength(67);
+      expect(files).toHaveLength(68);
       // PGlite does not provide the production pg_cron/pg_net extensions. Dedicated
       // unit tests verify both scheduler migrations and their Vault-only secrets.
       for (const file of files.filter((file) => !file.includes("_scheduler.sql") && !file.includes("_dispatcher.sql") && !file.includes("daily_vercel_calendar_review.sql"))) {
@@ -313,6 +313,30 @@ describe("PostgreSQL migrace, seed, fixture synchronizace a RLS", () => {
         update public.academic_events set description=description || ' · změna zůstává v interním centru' where id='61111111-1111-4111-8111-111111111113';
       `);
       expect((await db.query<{ count: number }>("select count(*)::int as count from public.internal_notifications where installation_id='a2111111-1111-4111-8111-111111111111' and kind='academic_change'")).rows[0].count).toBe(1);
+      const eventId = "93111111-1111-4111-8111-111111111113";
+      await db.exec(`
+        insert into public.community_events(id,city_id,title,category,starts_at,venue,description,is_free,duplicate_fingerprint,status,source_type,organizer,source_url,source_external_id,last_verified_at)
+        values ('93111111-1111-4111-8111-111111111113','brno','Přihlášení na akci','Studium',now() + interval '1 day',
+          'Veřejná knihovna','Veřejný popis akce pro test počítání zájmu.',true,repeat('9',64),'published',
+          'external','Veřejná knihovna','https://example.com/events/interest','external-interest',now());
+      `);
+      const otherInstallation = "a2111111-1111-4111-8111-111111111112";
+      const firstInstallation = "a2111111-1111-4111-8111-111111111111";
+      const vote = async (target: string, installation: string, interested: boolean) =>
+        (await db.query("select * from public.set_community_event_interest($1, $2, $3)", [target, installation, interested])).rows;
+      await db.exec("set role service_role");
+      try {
+        expect(await vote(eventId, firstInstallation, true)).toEqual([{ interested: true, count: 1, growth: 1 }]);
+        expect(await vote(eventId, firstInstallation, true)).toEqual([{ interested: true, count: 1, growth: 1 }]);
+        expect(await vote(eventId, otherInstallation, true)).toEqual([{ interested: true, count: 2, growth: 2 }]);
+        expect(await vote(eventId, firstInstallation, false)).toEqual([{ interested: false, count: 1, growth: 1 }]);
+        expect(await vote("93111111-1111-4111-8111-111111111112", firstInstallation, true)).toEqual([]);
+      } finally { await db.exec("reset role"); }
+      expect((await db.query("select interest_count, interest_last_24h from public.community_events where id=$1", [eventId])).rows)
+        .toEqual([{ interest_count: 1, interest_last_24h: 1 }]);
+      await db.exec("set role anon");
+      try { await expect(vote(eventId, firstInstallation, true)).rejects.toThrow(/permission denied/); }
+      finally { await db.exec("reset role"); }
       const immediatelyPublished = await db.query<{ moderation_status: string }>("insert into public.buddy_posts(id,owner_id,city_id,activity_type,title,approximate_location,starts_at,description,max_participants,status,expires_at) values ('91111111-1111-4111-8111-111111111112','71111111-1111-4111-8111-111111111111','brno','study','Společné učení','Testovací knihovna','2030-10-14 18:00:00+02','Příspěvek se po ověření e-mailu zveřejní bez čekání na administrátora.',3,'active','2030-10-15 06:00:00+02') returning moderation_status");
       expect(immediatelyPublished.rows[0].moderation_status).toBe("approved");
       await db.exec("insert into public.content_reports(target_type,target_id,reporter_session_hash,reason,city_id) values ('buddy_post','91111111-1111-4111-8111-111111111112',repeat('4',64),'spam','brno'),('buddy_post','91111111-1111-4111-8111-111111111112',repeat('5',64),'spam','brno'),('buddy_post','91111111-1111-4111-8111-111111111112',repeat('6',64),'spam','brno')");

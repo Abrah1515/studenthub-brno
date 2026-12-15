@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, Home, MapPinned, Menu, MessageCircle, Monitor, Moon, Palette, Settings, ShoppingBag, Sun, Users, X } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { calendarCityHref } from "@/lib/calendar-city-link";
 import { listingDetailRoute } from "@/lib/platform-routing";
 import { RouteLoading } from "@/components/route-loading";
 import { createPortal } from "react-dom";
@@ -88,7 +89,22 @@ function isActive(pathname: string, href: string) {
   const effectivePathname = cityPrefix && !pathname.startsWith(`${cityPrefix}/`) && pathname !== cityPrefix ? `${cityPrefix}${pathname}` : pathname;
   return effectivePathname === href || (["/komunita", "/chat", "/profil", "/odpocinek"].some((suffix) => href.endsWith(suffix)) && effectivePathname.startsWith(`${href}/`));
 }
-function CitySwitcher({ cities, pathname }: { cities: City[]; pathname: string }) { const current = cities.find((city) => pathname === `/${city.slug}` || pathname.startsWith(`/${city.slug}/`)) || cities[0]; return <label className="city-switcher"><span>Město</span><select aria-label="Změnit město" value={current?.slug || ""} onChange={(event) => { const suffix = current && pathname.startsWith(`/${current.slug}`) ? pathname.slice(current.slug.length + 1) : ""; window.location.assign(`/${event.target.value}${suffix}`); }}>{cities.map((city) => <option key={city.id} value={city.slug}>{city.name}</option>)}</select></label>; }
+function CitySwitcher({ cities, pathname }: { cities: City[]; pathname: string }) {
+  const catalog = useAcademicCatalog();
+  const current = cities.find(city => pathname === `/${city.slug}` || pathname.startsWith(`/${city.slug}/`)) || cities[0];
+  function switchTo(slug: string) {
+    const target = cities.find(city => city.slug === slug);
+    if (!target) return;
+    const section = pathname.startsWith(`/${current.slug}/`) ? pathname.slice(current.slug.length + 1) : "";
+    const path = `/${target.slug}${section}`;
+    if (section !== "/kalendar") { window.location.assign(path); return; }
+    window.location.assign(calendarCityHref(target, new URLSearchParams(window.location.search), catalog));
+  }
+  return <label className="city-switcher"><span>Město</span>
+    <select aria-label="Změnit město" value={current?.slug || ""} onChange={event => switchTo(event.target.value)}>
+      {cities.map(city => <option key={city.id} value={city.slug}>{city.name}</option>)}
+    </select></label>;
+}
 
 type AuxiliaryNavigationVariant = "desktop" | "tablet" | "menu";
 const auxiliaryTourIds = {
@@ -96,15 +112,23 @@ const auxiliaryTourIds = {
   tablet: { changeCity: "change-city-navigation-tablet", about: "about-navigation-tablet", install: "install-navigation-tablet", contact: "contact-navigation-tablet", admin: "admin-navigation-tablet" },
   menu: { changeCity: "change-city-navigation-menu", about: "about-navigation-menu", install: "install-navigation-menu", contact: "contact-navigation-menu", admin: "admin-navigation-menu" },
 } satisfies Record<AuxiliaryNavigationVariant, Record<"changeCity" | "about" | "install" | "contact" | "admin", string>>;
+function CalendarCitySelectionLink({ close, tourId }: { close?: () => void; tourId: string }) {
+  const query = useSearchParams();
+  const href = "/?" + new URLSearchParams({ calendar: query.toString() });
+  return <Link href={href} onClick={close} data-tour-id={tourId}><MapPinned size={15} aria-hidden="true" /><span>Změnit město</span></Link>;
+}
+
 function AuxiliaryNavigation({ variant, close, returnFocus, className }: { variant: AuxiliaryNavigationVariant; close?: () => void; returnFocus?: () => HTMLElement | null; className?: string }) {
   const tourIds = auxiliaryTourIds[variant];
+  const calendar = usePathname().endsWith("/kalendar");
   return <div className={classNames("sidebar-utility", className)}>
     <div className="sidebar-actions">
       <InviteButton primary onBeforeOpen={close} returnFocus={returnFocus} />
       <PwaInstallButton placement="action" onBeforeOpen={close} returnFocus={returnFocus} tourId={tourIds.install} />
     </div>
     <nav className="sidebar-helpers" aria-label="Pomocné odkazy">
-    <Link href="/" onClick={close} data-tour-id={tourIds.changeCity}><MapPinned size={15} aria-hidden="true" /><span>Změnit město</span></Link>
+    {calendar ? <Suspense fallback={null}><CalendarCitySelectionLink close={close} tourId={tourIds.changeCity} /></Suspense>
+      : <Link href="/" onClick={close} data-tour-id={tourIds.changeCity}><MapPinned size={15} aria-hidden="true" /><span>Změnit město</span></Link>}
     <button type="button" onClick={() => { close?.(); window.dispatchEvent(new Event(openTutorialEvent)); }}><BookOpen size={15} aria-hidden="true" /><span>Návod</span></button>
     </nav>
     <nav className="sidebar-information" aria-label="Informační odkazy">

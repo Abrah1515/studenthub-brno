@@ -3,14 +3,14 @@ import { notFound } from "next/navigation";
 import { HousingDetail } from "@/components/housing-detail";
 import { getPublishedCityModule } from "@/lib/city-data";
 import { getOwnedHousingListings, getPublicHousingListing } from "@/lib/housing-server";
-import { getCurrentAccount } from "@/lib/user-auth";
+import { getListingViewer } from "@/lib/listing-visibility";
 import { cache } from "react";
 
 type Props = { params: Promise<{ city: string; id: string }> };
 const readDetail = cache(async (slug: string, id: string) => {
   const city = await getPublishedCityModule(slug, "housing");
   if (!city) notFound();
-  const account = await getCurrentAccount();
+  const account = await getListingViewer();
   const item = await getPublicHousingListing(id, account?.id, city.id);
   return { city, account, item };
 });

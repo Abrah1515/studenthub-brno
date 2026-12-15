@@ -1,4 +1,5 @@
 import "server-only";
+import { listingBlockedProfiles } from "@/lib/listing-visibility";
 
 import { createHash, randomUUID } from "node:crypto";
 import { allowRequest, requestFingerprint } from "@/lib/rate-limit";
@@ -115,7 +116,8 @@ export async function getPublicMarketplaceListings(cityId = "brno", viewerId?: s
     visible = rows.filter(row => publicStatuses.has(String(row.status)) && (!row.expires_at || new Date(String(row.expires_at)).getTime() > now));
   }
   if (!visible.length) return [];
-  if (viewerId) { const { data: blocks } = await createServiceClient().from("profile_blocks").select("blocked_id").eq("blocker_id", viewerId); const blocked = new Set((blocks || []).map((row) => String(row.blocked_id))); visible = visible.filter((row) => !blocked.has(String(row.seller_id || ""))); }
+  const blocked = await listingBlockedProfiles(viewerId, "marketplace");
+  visible = visible.filter(row => !blocked.has(String(row.seller_id)));
   const ids = new Set(visible.map((row) => String(row.id))); const photoRows = (await listRecords("marketplace_listing_photos", listingId ? { listing_id: listingId } : {})).filter((row) => ids.has(String(row.listing_id))); const signedPhotos = await photosWithSignedUrls(photoRows);
   const identities = await publicIdentityForRows(visible.map((row) => row.seller_id), viewerId);
   const enriched = await Promise.all(visible.map(async (row) => { const item = publicMarketplaceListing(row, signedPhotos.filter((photo) => photo.listing_id === row.id)); return item ? { ...item, owned: Boolean(viewerId && row.seller_id === viewerId), chatAvailable: Boolean(row.seller_id && row.seller_id !== viewerId && ["active", "reserved"].includes(String(row.status))), author: row.seller_id ? identities.get(String(row.seller_id)) || legacyProfileIdentity : legacyProfileIdentity } : null; }));

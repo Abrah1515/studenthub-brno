@@ -1,3 +1,4 @@
+import { getListingViewer, listingReadError } from "@/lib/listing-visibility";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { filterHousingListings } from "@/lib/housing-public";
@@ -26,29 +27,31 @@ const number = (params: URLSearchParams, key: string) => {
 };
 
 export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const account = await getCurrentAccount();
-  const city = await getPublishedCityModule(url.searchParams.get("city") || defaultCitySlug, "housing");
-  if (!city) return NextResponse.json({ message: "Bydlení v tomto městě není aktivní." }, { status: 404 });
-  const items = await getPublicHousingListings(city.id, account?.id);
-  const filtered = filterHousingListings(items, {
-    q: url.searchParams.get("q") || undefined,
-    listingType: url.searchParams.get("type") || undefined,
-    category: url.searchParams.get("category") || undefined,
-    locality: url.searchParams.get("locality") || undefined,
-    minPrice: number(url.searchParams, "minPrice"),
-    maxPrice: number(url.searchParams, "maxPrice"),
-    utilitiesIncluded: url.searchParams.get("utilitiesIncluded") === "true",
-    availableFrom: url.searchParams.get("availableFrom") || undefined,
-    stayLength: url.searchParams.get("stayLength") || undefined,
-    minSpots: number(url.searchParams, "minSpots"),
-    furnished: url.searchParams.get("furnished") === "true",
-    feature: url.searchParams.getAll("feature"),
-    sort: url.searchParams.get("sort") || "newest",
-  });
-  return NextResponse.json({ items: filtered, updatedAt: new Date().toISOString() }, {
-    headers: { "Cache-Control": account ? "private, no-store" : "public, max-age=30, stale-while-revalidate=120" },
-  });
+  try {
+    const url = new URL(request.url);
+    const account = await getListingViewer();
+    const city = await getPublishedCityModule(url.searchParams.get("city") || defaultCitySlug, "housing");
+    if (!city) return NextResponse.json({ message: "Bydlení v tomto městě není aktivní." }, { status: 404 });
+    const items = await getPublicHousingListings(city.id, account?.id);
+    const filtered = filterHousingListings(items, {
+      q: url.searchParams.get("q") || undefined,
+      listingType: url.searchParams.get("type") || undefined,
+      category: url.searchParams.get("category") || undefined,
+      locality: url.searchParams.get("locality") || undefined,
+      minPrice: number(url.searchParams, "minPrice"),
+      maxPrice: number(url.searchParams, "maxPrice"),
+      utilitiesIncluded: url.searchParams.get("utilitiesIncluded") === "true",
+      availableFrom: url.searchParams.get("availableFrom") || undefined,
+      stayLength: url.searchParams.get("stayLength") || undefined,
+      minSpots: number(url.searchParams, "minSpots"),
+      furnished: url.searchParams.get("furnished") === "true",
+      feature: url.searchParams.getAll("feature"),
+      sort: url.searchParams.get("sort") || "newest",
+    });
+    return NextResponse.json({ items: filtered, updatedAt: new Date().toISOString() }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  } catch (error) { return listingReadError(error); }
 }
 
 export async function POST(request: Request) {

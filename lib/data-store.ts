@@ -84,11 +84,41 @@ export async function changeSavedRecord(match: RecordMatch, values: RecordValue 
   });
 }
 
+// Keep the vote and its counters in the same transaction in both storage modes.
+export async function setCommunityEventInterest(eventId: string, installationId: string, interested: boolean) {
+  type Result = { interested: boolean; count: number; growth: number };
+  if (isSupabaseConfigured()) {
+    const { data, error } = await createServiceClient().rpc("set_community_event_interest", {
+      p_event_id: eventId, p_installation_id: installationId, p_interested: interested,
+    }).maybeSingle<Result>();
+    if (error) throw error;
+    return data;
+  }
+
+  assertStorage();
+  return mutateLocalStore(store => {
+    const now = Date.now();
+    const event = store.community_events.find(row => row.id === eventId && row.status === "published"
+      && Date.parse(String(row.ends_at || row.starts_at)) >= now);
+    if (!event) return null;
+    const records = store.community_event_interests;
+    const key = { event_id: eventId, installation_id: installationId };
+    const index = records.findIndex(row => matches(row, key));
+    if (interested && index < 0) records.push({ id: crypto.randomUUID(), created_at: new Date(now).toISOString(), ...key });
+    if (!interested && index >= 0) records.splice(index, 1);
+    const votes = records.filter(row => row.event_id === eventId);
+    const growth = votes.filter(row => Date.parse(String(row.created_at)) >= now - 86_400_000).length;
+    event.interest_count = votes.length;
+    event.interest_last_24h = growth;
+    return { interested, count: votes.length, growth };
+  });
+}
+
 export async function listRecords(table: TableName, match: RecordMatch = {}) {
   if (isSupabaseConfigured()) { const { data, error } = await createServiceClient().from(table).select("*").match(match).order(recordOrderColumn(table), { ascending: false }); if (error) throw error; return data as RecordValue[]; }
   if (!localStoreAllowed()) return []; await localMutationQueue; return (await readLocalStore())[table].filter(row => matches(row, match));
 }
-export async function listWatcherRecords(table: "saved_items" | "internal_notifications", match: RecordMatch) {
+export async function listWatcherRecords(table: "saved_items" | "internal_notifications" | "community_event_interests", match: RecordMatch) {
   if (!isSupabaseConfigured()) return listRecords(table, match);
   const records: RecordValue[] = [];
   const client = createServiceClient();

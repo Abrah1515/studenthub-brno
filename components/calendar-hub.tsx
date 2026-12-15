@@ -11,7 +11,7 @@ export function CalendarHub({ academicEvents, communityEvents, cityId, initialUn
   function switchView(next: "school" | "community") {
     if ((next === "community") === community) return;
     const query = new URLSearchParams(searchParams);
-    for (const key of ["q", "category", "time", "price", "attendance", "sort", "ended"]) query.delete(key);
+    for (const key of ["q", "category", "time", "price", "attendance", "sort", "ended", "scope"]) query.delete(key);
     if (next === "community") query.set("view", "community");
     else query.delete("view");
     router.replace(`${pathname}${query.size ? `?${query}` : ""}`, { scroll: false });

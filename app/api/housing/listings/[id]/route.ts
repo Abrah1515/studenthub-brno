@@ -1,3 +1,4 @@
+import { getListingViewer, listingReadError } from "@/lib/listing-visibility";
 import { NextResponse } from "next/server";
 import { housingListingUpdateSchema } from "@/lib/housing-schemas";
 import {
@@ -16,17 +17,19 @@ import { getCurrentAccount } from "@/lib/user-auth";
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, context: Context) {
-  const id = (await context.params).id;
-  const account = await getCurrentAccount();
-  const client = createServiceClient();
-  if (account) {
-    const own = (await getOwnedHousingListings(account.id)).find((item) => item.id === id);
-    if (own) return NextResponse.json({ item: own }, { headers: { "Cache-Control": "private, no-store" } });
-  }
-  const item = await getPublicHousingListing(id, account?.id);
-  if (!item) return NextResponse.json({ message: "Inzerát nebyl nalezen." }, { status: 404 });
-  await client.rpc("increment_housing_view", { target_listing: id });
-  return NextResponse.json({ item }, { headers: { "Cache-Control": "private, no-store" } });
+  try {
+    const id = (await context.params).id;
+    const account = await getListingViewer();
+    const client = createServiceClient();
+    if (account) {
+      const own = (await getOwnedHousingListings(account.id)).find((item) => item.id === id);
+      if (own) return NextResponse.json({ item: own }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    const item = await getPublicHousingListing(id, account?.id);
+    if (!item) return NextResponse.json({ message: "Inzerát nebyl nalezen." }, { status: 404 });
+    await client.rpc("increment_housing_view", { target_listing: id });
+    return NextResponse.json({ item }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) { return listingReadError(error); }
 }
 
 async function owned(id: string) {

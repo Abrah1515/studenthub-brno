@@ -30,12 +30,14 @@ export type AccountProfile = {
   complete: boolean;
 };
 
-export async function getCurrentUser() {
+export async function getCurrentUser({ requireAvailable = false } = {}) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL; const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anon) return null;
   const store = await cookies();
   const client = createServerClient(url, anon, { cookies: { getAll: () => store.getAll(), setAll: () => undefined } });
-  const { data: { user } } = await client.auth.getUser();
+  const { data: { user }, error } = await client.auth.getUser();
+  if (requireAvailable && error && error.name !== "AuthSessionMissingError"
+      && (!error.status || error.status >= 500 || error.status === 429 || error.name === "AuthRetryableFetchError")) throw error;
   if (!user || !user.email_confirmed_at) return null;
   return { id: user.id, email: user.email || "", verified: true as const, provider: "email" as const, lastSignInAt: user.last_sign_in_at || null };
 }

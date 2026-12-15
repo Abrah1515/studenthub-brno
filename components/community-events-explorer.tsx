@@ -64,6 +64,12 @@ function CommunityDate({ start, end }: { start: string; end?: string }) {
 }
 
 export function CommunityEventsExplorer({ initialItems, cityId }: { initialItems: CommunityEvent[]; cityId: string }) {
+  const search = useSearchParams();
+  const mine = search.get("scope") === "mine";
+  return <EventScope key={`${cityId}:${mine}`} cityId={cityId} initialItems={mine ? [] : initialItems} mine={mine} />;
+}
+
+function EventScope({ initialItems, cityId, mine }: { initialItems: CommunityEvent[]; cityId: string; mine: boolean }) {
   const catalog = useAcademicCatalog();
   const preference = useStudentPreference(catalog);
   const search = useSearchParams();
@@ -89,12 +95,39 @@ export function CommunityEventsExplorer({ initialItems, cityId }: { initialItems
     else history.pushState(null, "", href);
   }
   const [items, setItems] = useState(initialItems);
-  const [mine, setMine] = useState(false);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "login" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  function changeScope(next: boolean) {
+    if (next === mine) return;
+    const params = new URLSearchParams(location.search);
+    if (next) params.set("scope", "mine");
+    else params.delete("scope");
+    history.pushState(null, "", `${path}?${params}`);
+  }
+  const loginReturn = `${path}?view=community&scope=mine`;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [reporting, setReporting] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  useEffect(()=>{const controller=new AbortController();fetch(`/api/community-events?city=${encodeURIComponent(cityId)}${mine?"&scope=mine":""}`,{cache:"no-store",signal:controller.signal}).then(async(response)=>{const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.message||"Akce se nepodařilo načíst.");setItems(payload.items||[])}).catch((error)=>{if(!controller.signal.aborted)setNotice(error instanceof Error?error.message:"Akce se nepodařilo načíst.")});return()=>controller.abort()},[cityId,mine]);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(`/api/community-events?city=${encodeURIComponent(cityId)}${mine ? "&scope=mine" : ""}`,
+          { cache: "no-store", signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (mine && response.status === 401) { setLoadState("login"); return; }
+        if (!response.ok) throw new Error();
+        const payload = await response.json();
+        if (!Array.isArray(payload.items)) throw new Error();
+        if (!controller.signal.aborted) { setItems(payload.items); setLoadState("ready"); }
+      } catch {
+        if (!controller.signal.aborted) setLoadState("error");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [cityId, mine, attempt]);
   async function removeOwnedEvent(id:string){if(!window.confirm("Opravdu chcete vlastní akci odstranit?"))return;const response=await fetch(`/api/community-events/${id}`,{method:"DELETE"});if(response.ok)setItems((current)=>current.filter((item)=>item.id!==id));else{const payload=await response.json().catch(()=>({}));setNotice(payload.message||"Akci se nepodařilo odstranit.")}}
   const filtered = useMemo(() => {
     const now = new Date();
@@ -137,13 +170,19 @@ export function CommunityEventsExplorer({ initialItems, cityId }: { initialItems
    </>;
   return <div className="community-events">
     <div className="community-warning"><ShieldAlert size={19} /><p><strong>Rozlišujeme veřejné zdroje a komunitní příspěvky.</strong> Akce označené „Veřejný zdroj“ kontrolujeme proti webu pořadatele. Komunitní akce StudentHub předem neověřuje a lze je nahlásit.</p></div>
-    <OwnerScopeTabs mine={mine} onChange={setMine}/>
+    <OwnerScopeTabs mine={mine} onChange={changeScope}/>
      <section className="filter-panel community-event-filters responsive-filter-desktop" aria-label="Filtry komunitních akcí">{filterControls}</section>
      <section className="community-toolbar" aria-label="Akce komunitního kalendáře"><MobileFilterToolbar open={filtersOpen} activeCount={activeFilters} onToggle={() => setFiltersOpen(true)} controlsId="community-events-mobile-filters" />{!mine && <ShareItem key={shareHref} label="Sdílet výběr" title="Výběr komunitních akcí" href={shareHref} />}<button className="button button-primary" data-tutorial="add-event" onClick={() => setFormOpen(true)}><CalendarPlus size={17} />Přidat akci</button></section>
     <MobileFilterDialog open={filtersOpen} activeCount={activeFilters} onClose={() => setFiltersOpen(false)} onReset={resetFilters} controlsId="community-events-mobile-filters" bodyClassName="community-events-mobile-filters" applyLabel={`Zobrazit ${filtered.length} akcí`}>{filterControls}</MobileFilterDialog>
     {notice && <div className="success-message" role="status">{notice}</div>}
+    {loadState === "login" ? <div className="empty-state"><h2>Moje akce</h2><p>Pro zobrazení vlastních akcí se přihlaste.</p>
+      <Link className="button button-primary" href={`/ucet/prihlaseni?next=${encodeURIComponent(loginReturn)}`}>Přihlásit se</Link></div>
+    : loadState === "error" ? <div className="error-state" role="alert">Akce se teď nepodařilo načíst.{" "}
+      <button type="button" className="button button-secondary" onClick={() => { setLoadState("loading"); setAttempt(n => n + 1); }}>Zkusit znovu</button></div>
+    : loadState === "loading" && (mine || !items.length) ? <p role="status">Načítám akce…</p> : <>
     <div className="result-count"><strong>{filtered.length}</strong> aktuálních akcí</div>
-    <section className="community-event-grid" aria-live="polite">{filtered.length === 0 ? <div className="empty-state"><CalendarPlus size={28} /><h2>{mine?"Nemáte žádnou vlastní akci":"Žádná aktuální akce neodpovídá filtrům"}</h2><p>{mine?"Přidejte akci a její stav i správu najdete zde.":"Zrušte některý filtr nebo přidejte veřejnou studentskou akci."}</p></div> : filtered.map((item) => { const publicSource = item.sourceType === "external"; const primaryUrl = publicSource ? item.sourceUrl || item.eventUrl : item.eventUrl; const priceLabel = item.isFree ? "Zdarma" : item.priceAmount == null ? "Cena dle pořadatele" : `${item.priceAmount.toLocaleString("cs-CZ")} Kč`; const popular = (item.interestCount || 0) >= 12; const growing = (item.interestLast24h || 0) >= 5 && (item.interestLast24h || 0) / Math.max(1, item.interestCount || 0) >= .25; return <article className="community-event-card" key={item.id} id={item.id}>{item.imageUrl && <div className="community-event-image"><Image src={item.imageUrl} alt="" fill sizes="(max-width: 700px) 100vw, 420px" unoptimized /></div>}<div className="result-labels"><span className="tag">{item.category}</span>{mine&&item.status&&<span className={`status-pill status-${item.status}`}>{item.status==="pending"?"Čeká na schválení":item.status==="published"?"Zveřejněná":item.status==="hidden"?"Skrytá":item.status==="archived"?"Archivovaná":item.status}</span>}{item.isFree && <span className="tag tag-green">ZDARMA</span>}{popular && <span className="tag tag-blue" title="Alespoň 12 unikátních zájemců">Populární</span>}{growing && <span className="tag tag-green" title="Alespoň 5 nových zájemců za 24 hodin">Právě roste</span>}<span className={publicSource ? "tag tag-blue" : "tag"}>{publicSource ? <><BadgeCheck size={13} />Veřejný zdroj</> : <><Users size={13} />Přidáno komunitou</>}</span></div><CommunityDate start={item.startsAt} end={item.endsAt} /><h2>{item.title}</h2>{!publicSource && item.author && <ProfileIdentity author={item.author} compact />}<p>{item.description}</p><div className="community-event-meta"><span><MapPin size={15} />{item.venue}</span><span><Ticket size={15} />{priceLabel}</span>{item.organizer && <span><Users size={15} />{item.organizer}</span>}{publicSource && <span><BadgeCheck size={15} />Ověřeno {formatVerified(item.lastVerifiedAt)}</span>}</div><div className="card-actions">{mine&&item.owned?<><Link className="button button-secondary" href={`/akce/sprava?id=${item.id}`}><Pencil size={16}/>Upravit</Link><button className="button button-quiet" onClick={()=>void removeOwnedEvent(item.id)}><Trash2 size={16}/>Odstranit</button></>:<><SavedEventActions targetType="community_event" targetId={item.id} snapshot={{ title: item.title, start: item.startsAt, end: item.endsAt, url: `/${cityId}/kalendar?view=community#${item.id}` }} /><ShareItem title={item.title} href={`/${cityId}/kalendar?view=community#${encodeURIComponent(item.id)}`} /><EventInterestButton eventId={item.id} initialCount={item.interestCount} onCount={(count, growth) => setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, interestCount: count, interestLast24h: growth } : entry))} />{primaryUrl && <a className="button button-secondary" href={primaryUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />{publicSource ? "Veřejný zdroj" : "Odkaz na akci"}</a>}<button className="button button-secondary" data-tutorial="report-event" onClick={() => setReporting(reporting === item.id ? null : item.id)}><Flag size={16} />Nahlásit</button></>}</div>{reporting === item.id && <ReportForm onCancel={() => setReporting(null)} onSubmit={(reason, detail) => report(item.id, reason, detail)} />}</article>; })}</section>
+    <section className="community-event-grid" aria-live="polite">{filtered.length === 0 ? <div className="empty-state"><CalendarPlus size={28} /><h2>{mine?"Nemáte žádnou vlastní akci":"Žádná aktuální akce neodpovídá filtrům"}</h2><p>{mine?"Přidejte akci a její stav i správu najdete zde.":"Zrušte některý filtr nebo přidejte veřejnou studentskou akci."}</p></div> : filtered.map((item) => { const publicSource = item.sourceType === "external"; const primaryUrl = publicSource ? item.sourceUrl || item.eventUrl : item.eventUrl; const priceLabel = item.isFree ? "Zdarma" : item.priceAmount == null ? "Cena dle pořadatele" : `${item.priceAmount.toLocaleString("cs-CZ")} Kč`; const popular = (item.interestCount || 0) >= 12; const growing = (item.interestLast24h || 0) >= 5 && (item.interestLast24h || 0) / Math.max(1, item.interestCount || 0) >= .25; return <article className="community-event-card" key={item.id} id={item.id}>{item.imageUrl && <div className="community-event-image"><Image src={item.imageUrl} alt="" fill sizes="(max-width: 700px) 100vw, 420px" unoptimized /></div>}<div className="result-labels"><span className="tag">{item.category}</span>{mine&&item.status&&<span className={`status-pill status-${item.status}`}>{item.status==="pending"?"Čeká na schválení":item.status==="published"?"Zveřejněná":item.status==="hidden"?"Skrytá":item.status==="archived"?"Archivovaná":item.status}</span>}{item.isFree && <span className="tag tag-green">ZDARMA</span>}{popular && <span className="tag tag-blue" title="Alespoň 12 unikátních zájemců">Populární</span>}{growing && <span className="tag tag-green" title="Alespoň 5 nových zájemců za 24 hodin">Právě roste</span>}<span className={publicSource ? "tag tag-blue" : "tag"}>{publicSource ? <><BadgeCheck size={13} />Veřejný zdroj</> : <><Users size={13} />Přidáno komunitou</>}</span></div><CommunityDate start={item.startsAt} end={item.endsAt} /><h2>{item.title}</h2>{!publicSource && item.author && <ProfileIdentity author={item.author} compact />}<p>{item.description}</p><div className="community-event-meta"><span><MapPin size={15} />{item.venue}</span><span><Ticket size={15} />{priceLabel}</span>{item.organizer && <span><Users size={15} />{item.organizer}</span>}{publicSource && <span><BadgeCheck size={15} />Ověřeno {formatVerified(item.lastVerifiedAt)}</span>}</div><div className="card-actions">{mine&&item.owned?<><Link className="button button-secondary" href={`/akce/sprava?id=${item.id}`}><Pencil size={16}/>Upravit</Link><button className="button button-quiet" onClick={()=>void removeOwnedEvent(item.id)}><Trash2 size={16}/>Odstranit</button></>:<><SavedEventActions targetType="community_event" targetId={item.id} snapshot={{ title: item.title, start: item.startsAt, end: item.endsAt, url: `/${cityId}/kalendar?view=community#${item.id}` }} /><ShareItem title={item.title} href={`/${cityId}/kalendar?view=community#${encodeURIComponent(item.id)}`} /><EventInterestButton eventId={item.id} count={item.interestCount || 0} interested={Boolean(item.interested)} disabled={loadState !== "ready"} onConfirmed={(interested, count, growth) => setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, interested, interestCount: count, interestLast24h: growth } : entry))} />{primaryUrl && <a className="button button-secondary" href={primaryUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />{publicSource ? "Veřejný zdroj" : "Odkaz na akci"}</a>}<button className="button button-secondary" data-tutorial="report-event" onClick={() => setReporting(reporting === item.id ? null : item.id)}><Flag size={16} />Nahlásit</button></>}</div>{reporting === item.id && <ReportForm onCancel={() => setReporting(null)} onSubmit={(reason, detail) => report(item.id, reason, detail)} />}</article>; })}</section>
+    </>}
     <CommunityEventForm open={formOpen} cityId={cityId} onClose={() => setFormOpen(false)} onCreated={(item) => { setItems((current) => [...current, item].sort((a, b) => a.startsAt.localeCompare(b.startsAt))); }} />
   </div>;
 }

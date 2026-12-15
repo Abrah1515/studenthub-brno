@@ -2,26 +2,11 @@ import "server-only";
 
 import { buildCityDashboardPreviews, emptyCityDashboardPreviews, type CityDashboardPreviewRows } from "@/lib/city-dashboard-previews";
 import { createServiceClient, isSupabaseConfigured } from "@/lib/supabase-server";
-import { getCurrentUser } from "@/lib/user-auth";
+import { getListingViewer, readProfileBlocks } from "@/lib/listing-visibility";
 
 type Row = Record<string, unknown>;
 type Source = keyof CityDashboardPreviewRows;
 type PageReader = (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: { code: string } | null }>;
-
-async function readBlocks(client: ReturnType<typeof createServiceClient>, viewerId: string, incoming: boolean) {
-  const match = incoming ? "blocked_id" : "blocker_id";
-  const other = incoming ? "blocker_id" : "blocked_id";
-  const ids = new Set<string>();
-  for (let offset = 0; ; ) {
-    const { data, error, count } = await client.from("profile_blocks").select(other, { count: "exact" })
-      .eq(match, viewerId).order(other).range(offset, offset + 499);
-    if (error || !data || count === null) return null;
-    for (const row of data) ids.add(String((row as Row)[other]));
-    offset += data.length;
-    if (offset >= count) return ids;
-    if (!data.length) return null;
-  }
-}
 
 async function visiblePreview(ownerKey: string, blocked: Set<string> | null, readPage: PageReader) {
   if (!blocked) return null;
@@ -36,13 +21,18 @@ async function visiblePreview(ownerKey: string, blocked: Set<string> | null, rea
   return visible.slice(0, 3);
 }
 
+async function dashboardBlocks(client: ReturnType<typeof createServiceClient>) {
+  try {
+    const viewer = await getListingViewer();
+    if (!viewer) return [new Set<string>(), new Set<string>()] as const;
+    return await Promise.all([readProfileBlocks(client, viewer.id, "outgoing"), readProfileBlocks(client, viewer.id, "incoming")]);
+  } catch { return [null, null] as const; }
+}
+
 export async function getCityDashboardPreviews(cityId: string) {
   if (!isSupabaseConfigured()) return emptyCityDashboardPreviews();
   const client = createServiceClient();
-  const viewer = await getCurrentUser();
-  const [outgoing, incoming] = viewer ? await Promise.all([
-    readBlocks(client, viewer.id, false), readBlocks(client, viewer.id, true),
-  ]) : [new Set<string>(), new Set<string>()];
+  const [outgoing, incoming] = await dashboardBlocks(client);
   const housingBlocks = outgoing && incoming ? new Set([...outgoing, ...incoming]) : null;
   const now = new Date();
   const iso = now.toISOString();

@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 import { MarketplaceExplorer } from "@/components/marketplace-explorer";
 import { getPublishedCityModule } from "@/lib/city-data";
 import { getPublicMarketplaceListings } from "@/lib/marketplace-server";
-import { getCurrentAccount } from "@/lib/user-auth";
+import { getListingViewer } from "@/lib/listing-visibility";
 
 type Props = { params: Promise<{ city: string }> };
 export async function generateMetadata({ params }: Props): Promise<Metadata> { const city = await getPublishedCityModule((await params).city, "marketplace"); if (!city) notFound(); return { title: `Studentská burza · ${city.name}`, description: "Bezpečná studentská burza učebnic, skript, vlastních poznámek, kalkulaček a studijního vybavení.", alternates: { canonical: `/${city.slug}/burza` } }; }
 export const dynamic = "force-dynamic";
-export default async function MarketplacePage({ params }: Props) { const city = await getPublishedCityModule((await params).city, "marketplace"); if (!city) notFound(); const viewer = await getCurrentAccount(); return <MarketplaceExplorer city={city} initialItems={await getPublicMarketplaceListings(city.id, viewer?.id)} />; }
+export default async function MarketplacePage({ params }: Props) { const city = await getPublishedCityModule((await params).city, "marketplace"); if (!city) notFound(); const viewer = await getListingViewer(); return <MarketplaceExplorer city={city} initialItems={await getPublicMarketplaceListings(city.id, viewer?.id)} />; }
