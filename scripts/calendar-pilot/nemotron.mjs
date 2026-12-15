@@ -46,7 +46,7 @@ export async function readWithNemotron(context, config) {
       page.cleanup();
       const response = await fetch(config.url, {
         method: "POST", headers, body: canvas.toBuffer("image/png"),
-        redirect: "error", signal: AbortSignal.timeout(45_000),
+        redirect: "error", signal: AbortSignal.timeout(120_000),
       });
       if (!response.ok) throw new Error(`Nemotron vrátil HTTP ${response.status} na straně ${pageNumber}.`);
       const result = await response.json();
