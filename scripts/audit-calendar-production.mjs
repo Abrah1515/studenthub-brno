@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
+import { readAuditRows } from "./read-audit-rows.mjs";
 
 const text = await readFile(".env.local", "utf8");
 const local = Object.fromEntries(text.split(/\r?\n/).map((line) => line.match(/^([A-Z0-9_]+)=(.*)$/)).filter(Boolean).map((match) => [match[1], match[2].trim().replace(/^(['"])(.*)\1$/, "$2")]));
@@ -17,18 +18,21 @@ const from = new Date();
 const to = new Date(from.getTime() + 180 * 24 * 60 * 60 * 1000);
 
 async function rows(table, select = "*") {
-  const { data, error } = await client.from(table).select(select);
-  if (error) throw new Error(`${table}: ${error.message}`);
-  return data || [];
+  try {
+    return await readAuditRows(() => client.from(table).select(select));
+  } catch (error) {
+    throw new Error(`${table}: ${error.message}`, { cause: error });
+  }
 }
 
 async function sourceRows() {
-  const full = await client.from("content_sources").select("id,city_id,university_id,faculty_id,source_type,enabled,sync_status,coverage_status,last_success_at,next_check_at,last_error_message");
-  if (!full.error) return full.data || [];
-  if (full.error.code !== "42703") throw new Error(`content_sources: ${full.error.message}`);
-  const legacy = await client.from("content_sources").select("id,city_id,university_id,faculty_id,source_type,enabled,sync_status,last_success_at,next_check_at,last_error_message");
-  if (legacy.error) throw new Error(`content_sources: ${legacy.error.message}`);
-  return (legacy.data || []).map((row) => ({ ...row, coverage_status: null }));
+  const columns = "id,city_id,university_id,faculty_id,source_type,enabled,sync_status,last_success_at,next_check_at,last_error_message";
+  try {
+    return await rows("content_sources", `${columns},coverage_status`);
+  } catch (error) {
+    if (error.cause?.code !== "42703") throw error;
+    return (await rows("content_sources", columns)).map((row) => ({ ...row, coverage_status: null }));
+  }
 }
 
 const [sources, events, community, runs, findings, queue, faculties] = await Promise.all([
@@ -49,11 +53,14 @@ for (const [city, universityIds] of Object.entries(cityUniversities)) {
   const facultyCoverage = cityFaculties.map((faculty) => {
     const sourceStates = citySources.filter((source) => source.faculty_id === faculty.id).map((source) => source.coverage_status || source.sync_status);
     const effectiveEvents = cityEvents.filter((event) => event.university_id === faculty.university_id && (event.scope_type === "university" || event.faculty_id === faculty.id));
+    const nextEvent = effectiveEvents.filter((event) => new Date(event.starts_at) >= from)
+      .reduce((earliest, event) => !earliest || event.starts_at < earliest ? event.starts_at : earliest, null);
     return {
       facultyId: faculty.id,
       faculty: faculty.short_name || faculty.name,
       sourceStates,
       effectiveEvents: effectiveEvents.length,
+      nextEvent,
       individualExams: effectiveEvents.filter((event) => ["final_exam", "exam"].includes(event.category)).length,
       functional: sourceStates.length > 0 && effectiveEvents.length > 0,
     };
@@ -71,6 +78,7 @@ for (const [city, universityIds] of Object.entries(cityUniversities)) {
     faculties: facultyCoverage.length,
     functionalFaculties: facultyCoverage.filter((row) => row.functional).length,
     facultyGaps: facultyCoverage.filter((row) => !row.functional),
+    facultiesWithoutUpcomingEvents: facultyCoverage.filter((row) => !row.nextEvent).map((row) => row.facultyId),
     communityNext180Days: futureCommunity.length,
     latestCommunityEvent: futureCommunity.map((row) => row.starts_at).sort().at(-1) || null,
     openFindings: findings.filter((row) => row.city_id === city && ["new", "needs_review", "cannot_verify"].includes(row.status)).length,

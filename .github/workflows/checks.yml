@@ -1,0 +1,60 @@
+name: StudentHub checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studenthub-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Code and browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      E2E_BUILD_ENGINE: webpack
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check code
+        run: |
+          pnpm lint
+          pnpm exec next typegen
+          pnpm typecheck
+          pnpm test
+
+      - name: Install Chrome for browser checks
+        run: pnpm exec playwright install --with-deps chrome
+
+      - name: Check dashboard, accounts and places
+        run: >
+          pnpm test:e2e
+          tests/e2e/dashboard-summary.spec.ts
+          tests/e2e/accounts.spec.ts
+          tests/e2e/places-community.spec.ts
+          --project=desktop-1440 --project=mobile-390 --reporter=line

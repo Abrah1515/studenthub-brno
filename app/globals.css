@@ -220,6 +220,7 @@ button { color: inherit; }
 .text-link, .section-head > a { color: var(--accent-2); font-weight: 800; display: inline-flex; align-items: center; gap: 6px; }
 
 .hero-grid { display: grid; grid-template-columns: 1.15fr 1fr 1.15fr; gap: 14px; }
+.hero-grid-two-column { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .countdown-card, .next-card, .help-card, .dashboard-section, .filter-panel, .form-card, .legal-card, .map-shell, .result-card, .admin-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
 .countdown-card, .next-card, .help-card { min-height: 238px; padding: 22px; }
 .countdown-card { position: relative; overflow: hidden; background: var(--surface); }
