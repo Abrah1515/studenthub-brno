@@ -47,7 +47,7 @@ describe("správa vlastního uživatelského obsahu", () => {
 
   it("upravuje návrh místa přes PATCH stejného ID a odstraní jen povolené stavy", () => {
     const dialog=read("components/place-suggestion-dialog.tsx");const route=read("app/api/place-suggestions/[id]/route.ts");const summary=read("components/account-content-summary.tsx");
-    expect(dialog).toContain('method:submissionId?"PATCH":"POST"');
+    expect(dialog).toMatch(/method:\s*submissionId\s*\?\s*"PATCH"\s*:\s*"POST"/);
     expect(dialog).toContain("removePhotoIds");
     expect(route).toContain('["draft", "pending", "changes_requested"]');
     expect(route).toContain('.update(changes).eq("id", id).eq("author_id", result.account.id)');

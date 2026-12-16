@@ -7,8 +7,9 @@ import { LegalLinks, LegalNotice } from "@/components/legal-links";
 type Mode="login"|"signup"|"recover";
 type Completion={kind:"signup"|"recover";message:string}|null;
 
-export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci je potřeba účet s ověřeným e-mailem.",compact=false}:{next?:string;description?:string;compact?:boolean}){
-  const [mode,setMode]=useState<Mode>("login");
+export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci je potřeba účet s ověřeným e-mailem.",compact=false,linkError}:{next?:string;description?:string;compact?:boolean;linkError?:"callback"|"recovery"}){
+  const [mode,setMode]=useState<Mode>(linkError==="recovery"?"recover":"login");
+  const [showLinkError,setShowLinkError]=useState(Boolean(linkError));
   const [email,setEmail]=useState("");
   const [password,setPassword]=useState("");
   const [pending,setPending]=useState(false);
@@ -27,6 +28,7 @@ export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci
 
   function switchMode(value:Mode){
     setMode(value);
+    setShowLinkError(false);
     setError("");
     setCompletion(null);
     setResendMessage("");
@@ -36,6 +38,7 @@ export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci
   async function submit(event:React.FormEvent){
     event.preventDefault();
     setPending(true);
+    setShowLinkError(false);
     setError("");
     setCompletion(null);
     try{
@@ -56,6 +59,7 @@ export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci
   async function resend(){
     if(cooldown>0||resendPending)return;
     setResendPending(true);
+    setShowLinkError(false);
     setResendError("");
     setResendMessage("");
     try{
@@ -96,6 +100,7 @@ export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci
   return <form className={`form-card auth-card${compact?" auth-card-compact":""}`} onSubmit={submit} noValidate>
     <h2>{mode==="signup"?"Vytvořit účet e-mailem":mode==="recover"?"Obnovit heslo":"Přihlásit se e-mailem"}</h2>
     {description && <p>{description}</p>}
+    {showLinkError && <p className="field-error" role="alert">{linkError==="recovery"?"Odkaz pro obnovu hesla se nepodařilo použít. Zadejte e-mail a vyžádejte si nový.":"Potvrzovací odkaz se nepodařilo použít. Pokud už máte e-mail ověřený, přihlaste se. Jinak si vyžádejte nový odkaz."}</p>}
     <div className="auth-mode-switch" role="group" aria-label="Přihlášení nebo registrace">
       <button type="button" className={mode==="signup"?"active":""} aria-pressed={mode==="signup"} disabled={pending} onClick={()=>switchMode("signup")}>Vytvořit účet</button>
       <button type="button" className={mode==="login"?"active":""} aria-pressed={mode==="login"} disabled={pending} onClick={()=>switchMode("login")}>Přihlásit se</button>
@@ -106,6 +111,13 @@ export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci
     {mode==="signup" && <LegalNotice account />}
     <button className="button button-primary" type="submit" disabled={pending}>{mode==="signup"?<MailPlus size={17}/>:mode==="recover"?<KeyRound size={17}/>:<LogIn size={17}/>} {pending?"Pracuji…":mode==="signup"?"Vytvořit účet e-mailem":mode==="recover"?"Poslat obnovovací odkaz":"Přihlásit se e-mailem"}</button>
     <button type="button" className="text-link" disabled={pending} onClick={()=>switchMode(mode==="recover"?"login":"recover")}>{mode==="recover"?"Zpět k přihlášení":"Zapomenuté heslo?"}</button>
+    {linkError==="callback" && mode==="login" && <>
+      {resendMessage && <p className="success-message" role="status">{resendMessage}</p>}
+      {resendError && <p className="field-error" role="alert">{resendError}</p>}
+      <button className="text-link" type="button" disabled={pending||resendPending||cooldown>0||!email.trim()} onClick={resend}>
+        {resendPending?"Odesílám…":cooldown>0?`Poslat znovu za ${cooldown} s`:"Poslat nový potvrzovací odkaz"}
+      </button>
+    </>}
     {mode!=="signup" && <LegalLinks />}
   </form>;
 }

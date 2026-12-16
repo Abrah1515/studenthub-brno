@@ -91,3 +91,29 @@ test("auth endpointy validují vstup a odstraněné OAuth i OTP cesty neexistuj�
   expect((await request.post("/api/auth/resend", { data: { email: "neni-email" } })).status()).toBe(422);
   expect((await request.post("/api/auth/otp", { data: { email: "legacy@example.cz" } })).status()).toBe(404);
 });
+
+test("nepoužitelný potvrzovací odkaz zachová rozdělanou cestu a umožní vyžádat nový", async ({ page }) => {
+  const next = "/brno/kalendar?view=community&scope=mine";
+  let resendBody: unknown;
+  await page.route("**/api/auth/resend", async (route) => {
+    resendBody = route.request().postDataJSON();
+    await route.fulfill({ json: { message: "Žádost o potvrzovací e-mail jsme přijali." } });
+  });
+
+  await page.goto(`/auth/callback?next=${encodeURIComponent(next)}`);
+  expect(new URL(page.url()).searchParams.get("next")).toBe(next);
+  const form = page.locator(".auth-card");
+  await expect(form.getByRole("alert")).toContainText("Potvrzovací odkaz se nepodařilo použít");
+  await form.getByLabel("E-mail").fill("studentka@example.cz");
+  await form.getByRole("button", { name: "Poslat nový potvrzovací odkaz" }).click();
+  await expect(form.getByRole("status")).toContainText("Žádost o potvrzovací e-mail jsme přijali");
+  expect(resendBody).toEqual({ email: "studentka@example.cz", next });
+});
+
+test("nepoužitelný obnovovací odkaz otevře rovnou formulář pro nový odkaz", async ({ page }) => {
+  await page.goto("/auth/callback?next=%2Fucet%2Fobnova");
+  const form = page.locator(".auth-card");
+  await expect(form.getByRole("alert")).toContainText("Odkaz pro obnovu hesla se nepodařilo použít");
+  await expect(form.getByRole("button", { name: "Poslat obnovovací odkaz" })).toBeVisible();
+  await expect(form.getByLabel("Heslo")).toHaveCount(0);
+});
