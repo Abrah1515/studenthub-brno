@@ -178,6 +178,7 @@ test("pomocné skupiny jsou konzistentní na desktopu a tabletu a právní odkaz
 
 test("oblíbený a sledovaný termín zůstane v Hlídači i bez registrace", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop-1440");
+  await page.clock.setFixedTime(new Date("2026-11-16T12:00:00+01:00"));
   await page.goto("/brno/kalendar?university=vut&faculty=vut-fit");
   const card = page.locator("article.event-card").filter({ hasText: "Výuka v zimním semestru FIT VUT" }).last();
   await expect(card).toBeVisible();
