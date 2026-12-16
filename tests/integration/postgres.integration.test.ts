@@ -45,7 +45,7 @@ describe("PostgreSQL migrace, seed, fixture synchronizace a RLS", () => {
         grant all on auth.sessions to service_role;
       `);
       const files = (await readdir("supabase/migrations")).filter((file) => file.endsWith(".sql")).sort();
-      expect(files).toHaveLength(68);
+      expect(files).toHaveLength(69);
       // PGlite does not provide the production pg_cron/pg_net extensions. Dedicated
       // unit tests verify both scheduler migrations and their Vault-only secrets.
       for (const file of files.filter((file) => !file.includes("_scheduler.sql") && !file.includes("_dispatcher.sql") && !file.includes("daily_vercel_calendar_review.sql"))) {
@@ -57,6 +57,24 @@ describe("PostgreSQL migrace, seed, fixture synchronizace a RLS", () => {
       }
       for (const statement of sqlStatements(await readFile("supabase/migrations/202609180040_academic_calendar_ai_review.sql", "utf8"))) await db.exec(`${statement};`);
       await db.exec(await readFile("supabase/seed.sql", "utf8"));
+      const facultyBackfill = "supabase/migrations/202612160001_brno_verified_faculty_periods.sql";
+      const backfillRows = () => db.query<{ count: number; faculties: number }>(`
+        select count(*)::int as count, count(distinct faculty_id)::int as faculties
+        from public.academic_events
+        where external_id like 'brno-faculty-2026-27-%' and city_id = 'brno'
+          and status = 'approved' and verification_status = 'verified' and all_day
+          and source_url is not null and scope_type = 'faculty' and manual_override
+      `);
+      expect((await backfillRows()).rows[0]).toEqual({ count: 21, faculties: 7 });
+      const backfillDates = await db.query(`
+        select (starts_at at time zone 'Europe/Prague')::date::text as start_on,
+               (ends_at at time zone 'Europe/Prague')::date::text as end_on
+        from public.academic_events
+        where external_id = 'brno-faculty-2026-27-muni-fsps-spring-exams'
+      `);
+      expect(backfillDates.rows).toEqual([{ start_on: "2027-05-17", end_on: "2027-07-04" }]);
+      await db.exec(await readFile(facultyBackfill, "utf8"));
+      expect((await backfillRows()).rows[0]).toEqual({ count: 21, faculties: 7 });
       expect((await db.query<{ enabled:boolean;public_status:string;module_config:Record<string,boolean> }>("select enabled,public_status,module_config from public.cities where id='olomouc'")).rows[0]).toMatchObject({ enabled:true, public_status:"published", module_config:{ calendar:true, places:true, community:true, buddy:true, marketplace:true, housing:true, jobs:true, chat:true } });
       for (const table of ["places", "community_profiles", "anonymous_installations", "marketplace_listings", "place_submissions", "housing_listings"]) {
         expect((await db.query<{ column_default:string|null }>("select column_default from information_schema.columns where table_schema='public' and table_name=$1 and column_name='city_id'", [table])).rows[0].column_default).toBeNull();
