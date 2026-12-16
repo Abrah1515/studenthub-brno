@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { createClient } from "@supabase/supabase-js";
+import { readAuditRows } from "./read-audit-rows.mjs";
 
 const text = await readFile(".env.local", "utf8");
 const local = Object.fromEntries(text.split(/\r?\n/).map((line) => line.match(/^([A-Z0-9_]+)=(.*)$/)).filter(Boolean).map((match) => [match[1], match[2].trim().replace(/^(['"])(.*)\1$/, "$2")]));
@@ -10,15 +11,13 @@ const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_R
 const cities = ["brno", "praha", "olomouc", "ostrava"];
 const expectedProvider = (city) => city === "brno" ? "fajn-brigady" : `fajn-brigady-${city}`;
 
-const { data: sources, error: sourceError } = await client.from("content_sources")
+const sources = await readAuditRows(() => client.from("content_sources")
   .select("id,city_id,enabled,sync_status,last_success_at,last_checked_at,next_check_at,last_final_url,last_content_type,last_http_status,last_error_message")
-  .eq("source_type", "job_feed");
-if (sourceError) throw sourceError;
+  .eq("source_type", "job_feed"));
 
-const { data: jobs, error: jobsError } = await client.from("jobs")
+const jobs = await readAuditRows(() => client.from("jobs")
   .select("id,city_id,provider_key,external_id,status,is_demo,apply_url,last_seen_at,last_verified_at,missing_from_feed_runs")
-  .like("provider_key", "fajn-brigady%");
-if (jobsError) throw jobsError;
+  .like("provider_key", "fajn-brigady%"));
 
 function safeHost(value) {
   try { return new URL(value).hostname.toLowerCase(); } catch { return null; }
