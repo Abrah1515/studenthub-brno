@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const storePath = resolve(".data/e2e-test-store.json");
+const storePath = resolve(".data", process.env.LOCAL_STORE_FILE_NAME || "e2e-test-store.json");
 const prefix = "release-pagination-test-";
 async function store() {
   try { return JSON.parse(await readFile(storePath,"utf8")); }

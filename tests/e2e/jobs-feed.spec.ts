@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
 const createdIds: string[] = [];
-const storePath = path.join(process.cwd(), ".data", "e2e-test-store.json");
+const storePath = path.join(process.cwd(), ".data", process.env.LOCAL_STORE_FILE_NAME || "e2e-test-store.json");
 async function readStore() { try { return JSON.parse(await readFile(storePath, "utf8")) as { jobs: Array<Record<string, unknown>> }; } catch { return { jobs: [] }; } }
 
 async function dismissOverlays(page: Page) {

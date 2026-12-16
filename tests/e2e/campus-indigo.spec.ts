@@ -104,12 +104,20 @@ test("nové logo je čitelné v navigaci, účtu, administraci a tmavém režimu
   }
 
   await page.goto("/ucet/prihlaseni", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".auth-brand-logo .brand-logo-light:visible").first()).toBeVisible();
+  const mobileBrand = page.locator(".mobile-brand .brand-mark img");
+  const lightBrand = page.locator(".desktop-sidebar .brand-logo-light");
+  const darkBrand = page.locator(".desktop-sidebar .brand-logo-dark");
+  await expect(mobile ? mobileBrand : lightBrand).toBeVisible();
   await page.evaluate(() => localStorage.setItem("studenthub-theme", "dark"));
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.locator(".auth-brand-logo .brand-logo-light:visible")).toHaveCount(0);
-  await expect(page.locator(".auth-brand-logo .brand-logo-dark:visible").first()).toBeVisible();
-  await expect(page.locator(".auth-brand-logo .brand-logo-dark:visible").first()).toHaveAttribute("src", /studenthub-brno-dark-v1\.png/);
+  if (mobile) {
+    await expect(mobileBrand).toBeVisible();
+    await expect(mobileBrand).toHaveAttribute("src", /studenthub-brno-symbol-v1\.png/);
+  } else {
+    await expect(lightBrand).toBeHidden();
+    await expect(darkBrand).toBeVisible();
+    await expect(darkBrand).toHaveAttribute("src", /studenthub-brno-dark-v1\.png/);
+  }
 
   await page.goto("/admin/prihlaseni", { waitUntil: "domcontentloaded" });
   await expect(page.locator(".admin-login-logo .brand-logo-dark:visible").first()).toBeVisible();
