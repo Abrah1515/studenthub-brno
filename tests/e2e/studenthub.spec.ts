@@ -120,14 +120,18 @@ test("filtr míst respektuje MUNI bez kampusového parametru", async ({ page }) 
 
 test("brigády mají bezpečný prázdný stav a nepřetékají", async ({ page }) => { await page.goto("/brno/brigady"); await expect(page.getByRole("heading", { name: "Brigády · Brno" })).toBeVisible(); await expect(page.getByRole("heading", { name: "Zatím nemáme ověřené brigády" })).toBeVisible(); await expect(page.getByRole("button", { name: "Navrhnout brigádu" })).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1); });
 
-test("exportuje český celodenní rozsah bez posunu data", async ({ page, request }) => {
-  await page.goto("/brno/kalendar?university=vut&faculty=vut-fit");
+test("exportuje český celodenní rozsah z archivu bez posunu data", async ({ page, request }) => {
+  await page.clock.setFixedTime(new Date("2026-12-16T12:00:00+01:00"));
+  const query = new URLSearchParams({ university: "vut", faculty: "vut-fit", q: "Výuka v zimním semestru FIT VUT" });
+  await page.goto(`/brno/kalendar?${query}`);
+  await page.getByRole("button", { name: "Zobrazit archiv" }).click();
+  await expect(page).toHaveURL(url => url.searchParams.get("ended") === "1");
   const card = page.locator("article.event-card").filter({ hasText: "Výuka v zimním semestru FIT VUT" }).last(); await expect(card).toBeVisible();
   const icsHref = await card.getByRole("link", { name: "Stáhnout .ics" }).getAttribute("href"); expect(icsHref).toBeTruthy();
   const response = await request.get(icsHref!); expect(response.status()).toBe(200); const body = await response.text();
   expect(body).toContain("DTSTART;VALUE=DATE:20260914"); expect(body).toContain("DTEND;VALUE=DATE:20261212");
   const googleHref = await card.getByRole("link", { name: "Google Calendar" }).getAttribute("href"); expect(new URL(googleHref!).searchParams.get("dates")).toBe("20260914/20261212");
-  const bulk = await request.get("/api/calendar/all.ics?city=brno&university=vut&faculty=vut-fit&q=Výuka"); expect(bulk.status()).toBe(200); const bulkBody = await bulk.text(); expect(bulkBody).toContain("DTSTART;VALUE=DATE:20260914"); expect(bulkBody).toContain("DTEND;VALUE=DATE:20261212"); expect(bulkBody).not.toContain("Zkouškové období zimního semestru FIT VUT");
+  const bulk = await request.get("/api/calendar/all.ics?city=brno&university=vut&faculty=vut-fit&ended=1&q=Výuka"); expect(bulk.status()).toBe(200); const bulkBody = await bulk.text(); expect(bulkBody).toContain("DTSTART;VALUE=DATE:20260914"); expect(bulkBody).toContain("DTEND;VALUE=DATE:20261212"); expect(bulkBody).not.toContain("Zkouškové období zimního semestru FIT VUT");
 });
 
 test("odstraněná sekce Pro spolky přesměruje na Kontakt", async ({ page }, testInfo) => { test.skip(testInfo.project.name !== "desktop-1440"); await page.goto("/navrhnout-obsah"); await expect(page).toHaveURL(/\/kontakt$/); await expect(page.getByRole("heading", { name: "Kontakt", exact: true })).toBeVisible(); await expect(page.getByText("Pro spolky", { exact: true })).toHaveCount(0); });

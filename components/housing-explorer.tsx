@@ -370,7 +370,7 @@ export function HousingExplorer({
               <input
                 value={filters.q}
                 onChange={(e) => change("q", e.target.value)}
-                placeholder="Hledat podle názvu nebo lokality…"
+                placeholder="Název nebo lokalita"
               />
             </label>
             <MobileFilterButton

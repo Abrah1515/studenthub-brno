@@ -24,17 +24,26 @@ test("nastavení nabízí jen dokončený e-mailový účet s heslem a obnovou",
   await expect(page.locator(".auth-card").getByRole("button", { name: "Přihlásit se e-mailem" }).last()).toBeVisible();
   await expect(page.getByRole("button", { name: /Google/i })).toHaveCount(0);
   await expect(page.getByText(/Google přihlášení/i)).toHaveCount(0);
-  await page.getByRole("button", { name: "Vytvořit účet e-mailem" }).click();
+  await page.getByRole("button", { name: "Vytvořit účet", exact: true }).click();
   await expect(page.getByLabel("Heslo")).toHaveAttribute("autocomplete", "new-password");
   await page.getByRole("button", { name: "Zapomenuté heslo?" }).click();
   await expect(page.getByRole("heading", { name: "Obnovit heslo" })).toBeVisible();
   await expect(page.locator('[role="dialog"][aria-modal="true"]')).toHaveCount(0);
 });
 
+test("přihlašovací tlačítko je na telefonu vidět bez posunu", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "mobile-390");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/ucet/prihlaseni");
+  const submit = page.getByRole("button", { name: "Přihlásit se e-mailem", exact: true });
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Přihlásit se", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("registrace pravdivě zobrazí čekání, adresu a bezpečný resend s odpočtem", async ({ page }) => {
   await page.route("**/api/auth/signup", (route) => route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ message: "Účet je založený a čeká na potvrzení e-mailu.", requiresEmailConfirmation: true, deliveryRequested: true }) }));
   await page.goto("/ucet/prihlaseni");
-  await page.getByRole("button", { name: "Vytvořit účet e-mailem" }).first().click();
+  await page.getByRole("button", { name: "Vytvořit účet", exact: true }).click();
   await page.getByLabel("E-mail").fill("nova.studentka@example.cz");
   await page.getByLabel("Heslo").fill("Bezpecne2026");
   await page.getByRole("button", { name: "Vytvořit účet e-mailem" }).last().click();
@@ -43,6 +52,25 @@ test("registrace pravdivě zobrazí čekání, adresu a bezpečný resend s odpo
   await expect(page.getByText(/Spam, Hromadné a Promo/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Poslat znovu za 60 s/ })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Změnit e-mailovou adresu" })).toBeVisible();
+});
+
+test("změnu hesla lze po výpadku spojení odeslat znovu", async ({ page }) => {
+  let available = false;
+  await page.route("**/api/auth/update-password", route => available
+    ? route.fulfill({ json: { message: "Heslo bylo změněno.", next: "/brno/nastaveni" } })
+    : route.abort("connectionreset"),
+  );
+  await page.goto("/ucet/obnova");
+  await page.getByLabel("Nové heslo", { exact: true }).fill("NoveHeslo2026");
+  await page.getByLabel("Nové heslo znovu", { exact: true }).fill("NoveHeslo2026");
+  const submit = page.getByRole("button", { name: "Změnit heslo" });
+  await submit.click();
+  await expect(page.locator(".auth-card").getByRole("alert")).toContainText("Spojení se přerušilo");
+  await expect(submit).toBeEnabled();
+  available = true;
+  await submit.click();
+  await expect(page.getByText("Heslo bylo změněno.")).toBeVisible();
+  await expect(page).toHaveURL(/\/brno\/nastaveni$/);
 });
 
 test("dokončený profil zobrazuje jen vlastní bezpečné ovládání a drží layout", async ({ page }) => {

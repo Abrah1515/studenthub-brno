@@ -95,16 +95,17 @@ export function UserLoginForm({next="/brno/nastaveni",description="Pro tuto akci
 
   return <form className={`form-card auth-card${compact?" auth-card-compact":""}`} onSubmit={submit} noValidate>
     <h2>{mode==="signup"?"Vytvořit účet e-mailem":mode==="recover"?"Obnovit heslo":"Přihlásit se e-mailem"}</h2>
-    <p>{description} Heslo spravuje výhradně Supabase Auth.</p>
-    <div className="auth-mode-switch" role="group" aria-label="Způsob přihlášení">
-      <button type="button" className={mode==="signup"?"active":""} onClick={()=>switchMode("signup")}><MailPlus size={15}/>Vytvořit účet e-mailem</button>
-      <button type="button" className={mode==="login"?"active":""} onClick={()=>switchMode("login")}><LogIn size={15}/>Přihlásit se e-mailem</button>
+    {description && <p>{description}</p>}
+    <div className="auth-mode-switch" role="group" aria-label="Přihlášení nebo registrace">
+      <button type="button" className={mode==="signup"?"active":""} aria-pressed={mode==="signup"} disabled={pending} onClick={()=>switchMode("signup")}>Vytvořit účet</button>
+      <button type="button" className={mode==="login"?"active":""} aria-pressed={mode==="login"} disabled={pending} onClick={()=>switchMode("login")}>Přihlásit se</button>
     </div>
     <label><span>E-mail</span><input type="email" required autoComplete="email" value={email} onChange={(event)=>setEmail(event.target.value)}/></label>
     {mode!=="recover"&&<label><span>Heslo</span><input type="password" required minLength={mode==="signup"?10:1} maxLength={128} autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={(event)=>setPassword(event.target.value)}/>{mode==="signup"&&<small>Nejméně 10 znaků, alespoň jedno písmeno a číslo.</small>}</label>}
     {error&&<p className="field-error" role="alert">{error}</p>}
-    {mode==="signup"?<LegalNotice account />:<LegalLinks />}
-    <button className="button button-primary" disabled={pending}>{mode==="signup"?<MailPlus size={17}/>:mode==="recover"?<KeyRound size={17}/>:<LogIn size={17}/>} {pending?"Pracuji…":mode==="signup"?"Vytvořit účet e-mailem":mode==="recover"?"Poslat obnovovací odkaz":"Přihlásit se e-mailem"}</button>
-    <button type="button" className="text-link" onClick={()=>switchMode(mode==="recover"?"login":"recover")}>{mode==="recover"?"Zpět k přihlášení":"Zapomenuté heslo?"}</button>
+    {mode==="signup" && <LegalNotice account />}
+    <button className="button button-primary" type="submit" disabled={pending}>{mode==="signup"?<MailPlus size={17}/>:mode==="recover"?<KeyRound size={17}/>:<LogIn size={17}/>} {pending?"Pracuji…":mode==="signup"?"Vytvořit účet e-mailem":mode==="recover"?"Poslat obnovovací odkaz":"Přihlásit se e-mailem"}</button>
+    <button type="button" className="text-link" disabled={pending} onClick={()=>switchMode(mode==="recover"?"login":"recover")}>{mode==="recover"?"Zpět k přihlášení":"Zapomenuté heslo?"}</button>
+    {mode!=="signup" && <LegalLinks />}
   </form>;
 }

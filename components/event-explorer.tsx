@@ -91,6 +91,10 @@ export function EventExplorer({ events, initialUniversityId = "", initialFaculty
   const filtered = useMemo(() => events.filter((event) => includesFolded(`${event.title} ${event.description}`, query) && (category === allCategories || event.category === category) && academicEventMatchesSelection(event, { universityId: universityId || undefined, facultyId: facultyId || undefined, studyYear })), [events, query, category, universityId, facultyId, studyYear]);
   const partitioned = useMemo(() => partitionAcademicEvents(filtered), [filtered]);
   const visibleCount = partitioned.ongoing.length + partitioned.upcoming.length + (showEnded ? partitioned.ended.length : 0);
+  const hasHiddenArchive = !showEnded && partitioned.ended.length > 0;
+  const emptyTitle = hasHiddenArchive
+    ? "V tomto výběru jsou jen ukončené termíny"
+    : activeFilterCount ? "Výběru neodpovídají žádné ověřené termíny" : "Ověřené školní termíny zatím nejsou k dispozici";
   const categories = [allCategories, ...new Set(events.map((item) => item.category))];
   const exportQuery = new URLSearchParams({ city: cityId });
   if (universityId) exportQuery.set("university", universityId); if (facultyId) exportQuery.set("faculty", facultyId); if (studyYear) exportQuery.set("year", String(studyYear)); if (category !== allCategories) exportQuery.set("category", category); if (query.trim()) exportQuery.set("q", query.trim()); if (showEnded) exportQuery.set("ended", "1");
@@ -125,11 +129,16 @@ export function EventExplorer({ events, initialUniversityId = "", initialFaculty
     <MobileFilterToolbar open={filtersOpen} activeCount={activeFilterCount} onToggle={() => setFiltersOpen(true)} controlsId="calendar-mobile-filters" />
     <section className="filter-panel responsive-filter-desktop" aria-label="Filtry událostí">{filterControls}</section>
     <MobileFilterDialog open={filtersOpen} activeCount={activeFilterCount} onClose={() => setFiltersOpen(false)} onReset={resetFilters} controlsId="calendar-mobile-filters" applyLabel={`Zobrazit ${visibleCount} událostí`}>{filterControls}</MobileFilterDialog>
-    <div className="trust-note"><ShieldCheck size={18} /><p>Stav události vychází z jejího termínu. Čerstvost zdroje zvlášť říká, kdy byl veřejný zdroj naposledy ověřen.</p></div>
-    {studyYear && !hasScopedYearData && <div className="info-state" role="status">Pro tento výběr zatím zdroje nerozlišují jednotlivé ročníky. Zobrazené termíny platí společně pro všechny ročníky.</div>}
-    <div className="result-count"><strong>{visibleCount}</strong> ověřených událostí v relevantním výběru{!showEnded && partitioned.ended.length > 0 ? ` · ${partitioned.ended.length} v archivu` : ""}</div>
+    {visibleCount > 0 && <div className="trust-note"><ShieldCheck size={18} /><p>Stav události vychází z jejího termínu. Čerstvost zdroje zvlášť říká, kdy byl veřejný zdroj naposledy ověřen.</p></div>}
+    {visibleCount > 0 && studyYear && !hasScopedYearData && <div className="info-state" role="status">Zdroje u těchto termínů nerozlišují ročníky.</div>}
+    <div className="result-count"><strong>{visibleCount}</strong> ověřených událostí v relevantním výběru{hasHiddenArchive ? ` · ${partitioned.ended.length} v archivu` : ""}</div>
     <section className="result-stack" aria-live="polite">
-      {visibleCount === 0 ? <div className="empty-state"><CalendarPlus size={26} /><h2>Žádný relevantní termín neodpovídá filtrům</h2><p>Ukončené události jsou dostupné po zapnutí volby „Zobrazit ukončené“.</p><button className="button button-secondary" onClick={resetFilters}>Resetovat filtry</button></div> : <>{renderEventGroup("Právě probíhá", "ongoing", partitioned.ongoing)}{renderEventGroup("Nadcházející termíny", "upcoming", partitioned.upcoming)}{showEnded && renderEventGroup("Ukončené · archiv", "ended", partitioned.ended)}</>}
+      {visibleCount === 0 ? <div className="empty-state">
+        <CalendarPlus size={26} />
+        <h2>{emptyTitle}</h2>
+        {hasHiddenArchive && <button className="button button-primary" onClick={() => changeEnded(true)}>Zobrazit archiv</button>}
+        {activeFilterCount > 0 && <button className="button button-secondary" onClick={resetFilters}>Resetovat filtry</button>}
+      </div> : <>{renderEventGroup("Právě probíhá", "ongoing", partitioned.ongoing)}{renderEventGroup("Nadcházející termíny", "upcoming", partitioned.upcoming)}{showEnded && renderEventGroup("Ukončené · archiv", "ended", partitioned.ended)}</>}
     </section>
   </>;
 }
