@@ -9,7 +9,7 @@ import { activeRestActivities } from "@/lib/rest-activities";
 const publicModulePaths: Array<{ module: CityModule; path: string; frequency: "daily" | "weekly" }> = [
   { module: "calendar", path: "/kalendar", frequency: "weekly" },
   { module: "places", path: "/mista", frequency: "weekly" },
-  { module: "places", path: "/mam-okno", frequency: "weekly" },
+  { module: "places", path: "/mam-volno", frequency: "weekly" },
   { module: "jobs", path: "/brigady", frequency: "daily" },
   { module: "marketplace", path: "/burza", frequency: "daily" },
   { module: "community", path: "/komunita", frequency: "daily" },

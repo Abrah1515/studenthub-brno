@@ -71,7 +71,7 @@ function PlanCard({ plan, index, city, shared }: { plan: BreakPlan; index: numbe
       <a href={`${googleMapsDirectionsUrl(plan.place)}&travelmode=walking`} target="_blank" rel="noopener noreferrer" className="button button-primary"><Footprints size={16}/> Trasa pěšky</a>
     </div>
     {shared && <div className="break-plan-share"><ShareItem
-      href={breakMeetingUrl(`/${city.slug}/mam-okno`, { placeId: plan.place.id, arrival: plan.arrival, departure: plan.departure })}
+      href={breakMeetingUrl(`/${city.slug}/mam-volno`, { placeId: plan.place.id, arrival: plan.arrival, departure: plan.departure })}
       title="Návrh společného setkání · StudentHub" label="Poslat návrh setkání"/></div>}
   </article>;
 }
@@ -91,7 +91,7 @@ export function StudentBreakPlanner({ city, places, points, invite, meeting, inv
   const fromFriend = points.find(point => point.id === invite?.fromId);
   const toFriend = points.find(point => point.id === invite?.toId);
   const meetingPlace = places.find(place => place.id === meeting?.placeId);
-  const path = `/${city.slug}/mam-okno`;
+  const path = `/${city.slug}/mam-volno`;
 
   function resetResult() {
     setResult(null);
@@ -148,7 +148,7 @@ export function StudentBreakPlanner({ city, places, points, invite, meeting, inv
     const participants: BreakParticipant[] = [{ from, to, until }];
     if (invite) {
       if (!fromFriend || !toFriend || invite.until <= now) {
-        setFormError("Společné okno už skončilo. Otevři si vlastní naplánování pauzy.");
+        setFormError("Společná pauza už skončila. Naplánuj si vlastní pauzu.");
         return;
       }
       participants.push({ from: fromFriend, to: toFriend, until: invite.until });
@@ -168,8 +168,8 @@ export function StudentBreakPlanner({ city, places, points, invite, meeting, inv
     : null;
 
   return <div className="page-stack break-page">
-    <PageHeading eyebrow="Mezi přednáškami" title="Mám okno"
-      description="Najdi, co stihneš v pauze a kolik času ti zbude po cestě do další výuky." />
+    <PageHeading eyebrow="Mezi přednáškami" title="Mám volno"
+      description="Najdi, kam se stihneš vydat a kolik času budeš mít na místě." />
 
     {invalidInvite && <div className="break-notice" role="status">Pozvánka už není platná. Níže si můžeš naplánovat vlastní pauzu.</div>}
     {meeting && meetingPlace && <section className="break-incoming" aria-label="Návrh setkání">
@@ -180,15 +180,15 @@ export function StudentBreakPlanner({ city, places, points, invite, meeting, inv
           <a className="button button-primary" href={`${googleMapsDirectionsUrl(meetingPlace)}&travelmode=walking`} target="_blank" rel="noopener noreferrer"><Footprints size={16}/> Trasa pěšky</a></div>
       </div>
     </section>}
-    {invite && fromFriend && toFriend && <section className="break-incoming" aria-label="Společné okno">
+    {invite && fromFriend && toFriend && <section className="break-incoming" aria-label="Volno se spolužákem">
       <Users size={24} aria-hidden="true"/>
-      <div><h2>Společné okno</h2><p>Spolužák má čas do <strong>{formatTime(invite.until)}</strong> a vychází od místa <strong>{fromFriend.label}</strong>. Cíl má u místa <strong>{toFriend.label}</strong>.</p>
-        <Link className="text-link" href={path}>Naplánovat vlastní okno</Link></div>
+      <div><h2>Volno se spolužákem</h2><p>Spolužák má čas do <strong>{formatTime(invite.until)}</strong> a vychází od místa <strong>{fromFriend.label}</strong>. Cíl má u místa <strong>{toFriend.label}</strong>.</p>
+        <Link className="text-link" href={path}>Naplánovat vlastní pauzu</Link></div>
     </section>}
 
     <div className={`break-workspace${invite ? "" : " has-share"}`}>
       <div className="break-main">
-        <form className="break-form form-card" aria-label="Naplánovat okno" onSubmit={calculate} noValidate>
+        <form className="break-form form-card" aria-label="Naplánovat volno" onSubmit={calculate} noValidate>
           <div className="break-place-fields">
             <div><label htmlFor="break-start">Odkud vyrážíš?</label>
               <select id="break-start" value={startId} onChange={event => { setStartId(event.target.value); resetResult(); }}>
@@ -239,10 +239,10 @@ export function StudentBreakPlanner({ city, places, points, invite, meeting, inv
 
         {result && <section className="break-results" aria-labelledby="break-results-title">
           <div className="break-results-head">
-            <div><h2 id="break-results-title">{invite ? "Kde se stihnete potkat" : "Co stihneš"}</h2><p>Plán od {formatTime(result.createdAt)} · konec tvého okna {formatTime(result.until)}</p></div>
-            {!invite && <a className="button button-secondary break-results-share-link" href="#spolecne-okno"><Users size={16}/> Pozvat spolužáka</a>}
+            <div><h2 id="break-results-title">{invite ? "Kde se stihnete potkat" : "Co stihneš"}</h2><p>Plán od {formatTime(result.createdAt)} · konec tvého volna {formatTime(result.until)}</p></div>
+            {!invite && <a className="button button-secondary break-results-share-link" href="#spolecne-volno"><Users size={16}/> Pozvat spolužáka</a>}
           </div>
-          <p className="break-result-status" role="status">{result.plans.length > 0 ? `${result.plans.length} vhodných možností` : "Žádné vhodné místo pro toto okno"}</p>
+          <p className="break-result-status" role="status">{result.plans.length > 0 ? `${result.plans.length} vhodných možností` : "Žádné vhodné místo pro tento čas"}</p>
           {result.plans.length ? <div className="break-plans">{result.plans.map((plan, index) => <PlanCard key={plan.place.id} plan={plan} index={index} city={city} shared={Boolean(invite)}/>)}</div>
             : <div className="break-empty">
               <ArrowDownRight size={28} aria-hidden="true"/>
@@ -253,9 +253,9 @@ export function StudentBreakPlanner({ city, places, points, invite, meeting, inv
         </section>}
 
       </div>
-      {!invite && <section id="spolecne-okno" className="break-share form-card" aria-labelledby="break-share-title">
+      {!invite && <section id="spolecne-volno" className="break-share form-card" aria-labelledby="break-share-title">
         <div className="break-share-heading"><span className="break-share-icon"><Users size={23} aria-hidden="true"/></span><div>
-          <h2 id="break-share-title">Společné okno</h2>
+          <h2 id="break-share-title">Volno se spolužákem</h2>
           <p>Pošli spolužákovi odkaz. Zadá vlastní trasu a najde místo, které stihnete oba.</p>
         </div></div>
         {result ? <>
@@ -268,7 +268,7 @@ export function StudentBreakPlanner({ city, places, points, invite, meeting, inv
               <option value="same">Zpátky na sdílený výchozí bod</option><PointOptions points={points}/>
             </select></div>
           </div>
-          {invitation ? <div className="break-share-actions"><ShareItem key={invitation} href={invitation} title="Máme společné okno? · StudentHub" label="Pozvat spolužáka" className="button button-primary"/></div>
+          {invitation ? <div className="break-share-actions"><ShareItem key={invitation} href={invitation} title="Máme společné volno? · StudentHub" label="Pozvat spolužáka" className="button button-primary"/></div>
             : <p className="break-field-note">Vyber veřejný výchozí bod, abys mohl pozvánku sdílet.</p>}
         </> : <p className="break-field-note">Nejdřív nahoře naplánuj svoji pauzu.</p>}
       </section>}

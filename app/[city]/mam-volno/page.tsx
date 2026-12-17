@@ -32,9 +32,9 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   if (!city) notFound();
   const query = await searchParams;
   return {
-    title: `Mám okno · ${city.name}`,
+    title: `Mám volno · ${city.name}`,
     description: "Naplánujte pauzu mezi přednáškami podle času, chůze a cíle další výuky.",
-    alternates: { canonical: `/${city.slug}/mam-okno` },
+    alternates: { canonical: `/${city.slug}/mam-volno` },
     ...(query.until !== undefined ? { robots: { index: false, follow: true } } : {}),
   };
 }

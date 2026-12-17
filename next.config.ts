@@ -44,6 +44,10 @@ const nextConfig: NextConfig = {
       source: "/:city(brno|praha|olomouc|ostrava)/odpocinek/:slug(botanical|desk|library|cafe|brno|praha|olomouc|ostrava)",
       destination: "/:city/odpocinek/omalovanky/:slug",
       permanent: true,
+    }, {
+      source: "/:city/mam-okno",
+      destination: "/:city/mam-volno",
+      permanent: true,
     }];
   },
   async headers() {

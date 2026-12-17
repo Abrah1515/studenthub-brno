@@ -37,7 +37,7 @@ function navigationFor(city: City) {
   return [
     item(null, cityBase, "Přehled", "Přehled", Home, "overview-navigation"),
     item("calendar", `${cityBase}/kalendar`, "Kalendář", "Termíny", CalendarDays, "calendar-navigation"),
-    item("places", `${cityBase}/mam-okno`, "Mám okno", "Mám okno", Clock3, "break-navigation"),
+    item("places", `${cityBase}/mam-volno`, "Mám volno", "Mám volno", Clock3, "break-navigation"),
     item("watcher", `${cityBase}/hlidac`, "Hlídač", "Hlídač", Bell, "watcher-navigation"),
     item("chat", `${cityBase}/chat`, "Chat", "Chat", MessageCircle, "chat-navigation"),
     item("places", `${cityBase}/mista`, `Místa – ${cityName}`, "Místa", MapPinned, "places-navigation"),
@@ -165,7 +165,7 @@ function PreferenceAwareNavLink({ item, pathname, cityRoot, close, compact = fal
 
 function MobileMenu({ open, close, navigation, pathname, cityRoot, editionName, returnFocus, tourMode }: { open: boolean; close: () => void; navigation: ReturnType<typeof navigationFor>; pathname: string; cityRoot: string; editionName: string; returnFocus: () => HTMLElement | null; tourMode: boolean }) {
   const ref = useModalDialog<HTMLElement>(open && !tourMode, close);
-  const phoneExtraPaths = new Set([`${cityRoot}/mam-okno`, `${cityRoot}/chat`, `${cityRoot}/bydleni`, `${cityRoot}/hlidac`, `${cityRoot}/odpocinek`, `${cityRoot}/nastaveni`]);
+  const phoneExtraPaths = new Set([`${cityRoot}/mam-volno`, `${cityRoot}/chat`, `${cityRoot}/bydleni`, `${cityRoot}/hlidac`, `${cityRoot}/odpocinek`, `${cityRoot}/nastaveni`]);
   if (!open || typeof document === "undefined") return null;
   return createPortal(
     <div className={classNames("mobile-menu-layer", tourMode && "tutorial-menu-open")} data-modal-layer>

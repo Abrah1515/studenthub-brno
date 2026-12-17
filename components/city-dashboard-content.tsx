@@ -46,10 +46,10 @@ export function CityDashboardContent({ city, events, places, offers, jobs, previ
   const calendarHref = scoped(`${base}/kalendar`);
   function scoped(path: string) { const query = new URLSearchParams(); if (selection.universityId) query.set("university", selection.universityId); if (selection.facultyId) query.set("faculty", selection.facultyId); if (selection.studyYear) query.set("year", String(selection.studyYear)); return `${path}${query.size ? `?${query}` : ""}`; }
   return <div className="page-stack"><DashboardHeading city={city} selection={selection} />
-    {city.modules.places && <Link href={`${base}/mam-okno`} className="break-dashboard-entry">
+    {city.modules.places && <Link href={`${base}/mam-volno`} className="break-dashboard-entry">
       <span className="break-dashboard-icon"><Clock3 size={23} aria-hidden="true"/></span>
-      <span className="break-dashboard-copy"><strong>Máš mezi přednáškami okno?</strong><small>Najdi, co stihneš v okolí, nebo se domluv se spolužákem.</small></span>
-      <span className="break-dashboard-action">Mám okno <ArrowRight size={17} aria-hidden="true"/></span>
+      <span className="break-dashboard-copy"><strong>Máš chvíli volna?</strong><small>Najdi, co stihneš v okolí, nebo se domluv se spolužákem.</small></span>
+      <span className="break-dashboard-action">Mám volno <ArrowRight size={17} aria-hidden="true"/></span>
     </Link>}
     <PersonalizedDashboard events={personalized.events} offers={personalized.offers} jobs={personalized.jobs} city={city} selection={selection} />
     <OngoingDashboardEvents events={personalized.ongoingEvents} href={scoped(`${base}/kalendar`)} />

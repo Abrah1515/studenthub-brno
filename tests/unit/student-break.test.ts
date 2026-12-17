@@ -19,7 +19,7 @@ const publicPoints: BreakPoint[] = [
   { ...far, id: "campus:other", label: "Areál B", kind: "campus" },
 ];
 
-describe("Mám okno", () => {
+describe("Mám volno", () => {
   it("počítá obě pěší cesty, rezervu a dostatek času na samotnou aktivitu", () => {
     const time = estimateWalkingMinutes(far, point);
     expect(time).toBeGreaterThan(0);
@@ -54,7 +54,7 @@ describe("Mám okno", () => {
 
   it("načte platnou pozvánku pouze pro existující veřejné body a platný čas", () => {
     const invite = { fromId: "campus:first", toId: "campus:other", until: now + 45 * breakMinute, activity: "study" as const };
-    const url = new URL(breakInviteUrl("/brno/mam-okno", invite), "https://studenthub.invalid");
+    const url = new URL(breakInviteUrl("/brno/mam-volno", invite), "https://studenthub.invalid");
     const query = Object.fromEntries(url.searchParams);
     expect(parseBreakInvite(query, publicPoints, now)).toEqual(invite);
     expect(parseBreakInvite({ ...query, from: "current" }, publicPoints, now)).toBeNull();
@@ -65,7 +65,7 @@ describe("Mám okno", () => {
 
   it("sdílený návrh setkání obsahuje jen veřejné místo a čas", () => {
     const meeting = { placeId: library.id, arrival: now + 5 * breakMinute, departure: now + 30 * breakMinute };
-    const url = new URL(breakMeetingUrl("/brno/mam-okno", meeting), "https://studenthub.invalid");
+    const url = new URL(breakMeetingUrl("/brno/mam-volno", meeting), "https://studenthub.invalid");
     const query = Object.fromEntries(url.searchParams);
     expect(parseBreakMeeting(query, [library], now)).toEqual(meeting);
     expect(parseBreakMeeting(query, [], now)).toBeNull();
