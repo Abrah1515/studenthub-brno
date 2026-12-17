@@ -59,8 +59,18 @@ describe("Mám volno", () => {
     expect(parseBreakInvite(query, publicPoints, now)).toEqual(invite);
     expect(parseBreakInvite({ ...query, from: "current" }, publicPoints, now)).toBeNull();
     expect(parseBreakInvite({ ...query, until: String(now - 1) }, publicPoints, now)).toBeNull();
-    expect(parseBreakInvite({ ...query, until: String(now + 181 * breakMinute) }, publicPoints, now)).toBeNull();
+    expect(parseBreakInvite({ ...query, until: String(now + 182 * breakMinute) }, publicPoints, now)).toBeNull();
     expect([...url.searchParams.keys()]).toEqual(["from", "to", "until", "activity"]);
+  });
+
+  it("přijme tříhodinovou pozvánku z rychlejších hodin a zachová maximální délku plánu", () => {
+    const until = now + 180 * breakMinute + 10_000;
+    const invite = { from: publicPoints[0].id, to: publicPoints[0].id, until: String(until), activity: "study" };
+    expect(parseBreakInvite(invite, publicPoints, now)?.until).toBe(until);
+    const [plan] = planStudentBreak([library], "study", [{ from: point, to: point, until }], now);
+    expect(plan.departure).toBe(now + 170 * breakMinute);
+    expect(planStudentBreak([library], "study", [{ from: point, to: point, until: now + 182 * breakMinute }], now)).toEqual([]);
+    expect(parseBreakMeeting({ meet: library.id, at: String(now + 10_000), until: String(until) }, [library], now)).not.toBeNull();
   });
 
   it("sdílený návrh setkání obsahuje jen veřejné místo a čas", () => {

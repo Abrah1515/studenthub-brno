@@ -22,7 +22,8 @@ test("naplánuje volno od aktuální polohy a dovolí bezpečně sdílet společ
   await page.getByRole("button", { name: "Použít moji polohu" }).click();
   await expect(page.getByText(/Poloha připravena/)).toBeVisible();
   await page.getByRole("button", { name: "Chvíli studovat" }).click();
-  await page.getByRole("button", { name: "60 min", exact: true }).click();
+  await page.clock.setFixedTime(new Date(Date.now() + 10_000));
+  await page.getByLabel("Kolik máš času?").fill("180");
   await page.getByRole("button", { name: "Najít, co stihnu" }).click();
   const myPlans = page.locator(".break-plan-card");
   await expect(myPlans.first()).toBeVisible();

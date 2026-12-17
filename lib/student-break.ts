@@ -6,6 +6,8 @@ export const breakMinute = 60_000;
 export const breakReserveMinutes = 10;
 export const maxBreakMinutes = 180;
 export const minBreakMinutes = 15;
+// Shared deadlines come from another device whose clock may be slightly ahead.
+const sharedClockToleranceMs = breakMinute;
 
 export const breakActivities = {
   food: { label: "Něco sníst", categories: ["restaurant", "fast_food", "canteen"], minStay: 20 },
@@ -94,9 +96,10 @@ function availableStay(place: Place, arrival: number, minutes: number, minimum: 
 }
 
 export function planStudentBreak(places: Place[], activity: BreakActivity, participants: BreakParticipant[], now: number): BreakPlan[] {
+  const horizon = now + maxBreakMinutes * breakMinute;
   if (!participants.length || !Number.isFinite(now)
     || participants.some(person => !hasValidCoordinates(person.from) || !hasValidCoordinates(person.to)
-      || !Number.isFinite(person.until) || person.until <= now || person.until > now + maxBreakMinutes * breakMinute)) return [];
+      || !Number.isFinite(person.until) || person.until <= now || person.until > horizon + sharedClockToleranceMs)) return [];
 
   const minimum = breakActivities[activity].minStay;
   const candidates = breakPlacesForActivity(breakCandidatePlaces(places), activity);
@@ -107,7 +110,7 @@ export function planStudentBreak(places: Place[], activity: BreakActivity, parti
       returning: estimateWalkingMinutes(place, person.to),
     }));
     const arrival = now + Math.max(...legs.map(leg => leg.outbound)) * breakMinute;
-    const deadline = Math.min(...participants.map((person, index) => person.until - (legs[index].returning + breakReserveMinutes) * breakMinute));
+    const deadline = Math.min(...participants.map((person, index) => Math.min(person.until, horizon) - (legs[index].returning + breakReserveMinutes) * breakMinute));
     const possibleMinutes = Math.floor((deadline - arrival) / breakMinute);
     if (possibleMinutes < minimum) continue;
 
@@ -131,7 +134,7 @@ export function parseBreakInvite(query: Record<string, string | string[] | undef
   if (typeof from !== "string" || typeof to !== "string" || typeof until !== "string"
     || typeof activity !== "string" || !isBreakActivity(activity) || !/^\d{13}$/.test(until)) return null;
   const expires = Number(until);
-  if (expires <= now || expires > now + maxBreakMinutes * breakMinute
+  if (expires <= now || expires > now + maxBreakMinutes * breakMinute + sharedClockToleranceMs
     || !points.some(point => point.id === from) || !points.some(point => point.id === to)) return null;
   return { fromId: from, toId: to, until: expires, activity };
 }
@@ -148,7 +151,7 @@ export function parseBreakMeeting(query: Record<string, string | string[] | unde
   const arrival = Number(at);
   const departure = Number(until);
   const horizon = maxBreakMinutes * breakMinute;
-  if (departure <= now || departure > now + horizon || arrival < now - horizon || departure <= arrival || departure - arrival > horizon) return null;
+  if (departure <= now || departure > now + horizon + sharedClockToleranceMs || arrival < now - horizon || departure <= arrival || departure - arrival > horizon) return null;
   return { placeId: meet, arrival, departure };
 }
 
