@@ -51,10 +51,11 @@ jobs:
       - name: Install Chrome for browser checks
         run: pnpm exec playwright install --with-deps chrome
 
-      - name: Check dashboard, accounts and places
+      - name: Check dashboard, breaks, accounts and places
         run: >
           pnpm test:e2e
           tests/e2e/dashboard-summary.spec.ts
+          tests/e2e/student-break.spec.ts
           tests/e2e/accounts.spec.ts
           tests/e2e/places-community.spec.ts
           --project=desktop-1440 --project=mobile-390 --reporter=line

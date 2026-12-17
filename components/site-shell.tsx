@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, Home, MapPinned, Menu, MessageCircle, Monitor, Moon, Palette, Settings, ShoppingBag, Sun, Users, X } from "lucide-react";
+import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, Clock3, Home, MapPinned, Menu, MessageCircle, Monitor, Moon, Palette, Settings, ShoppingBag, Sun, Users, X } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { calendarCityHref } from "@/lib/calendar-city-link";
 import { listingDetailRoute } from "@/lib/platform-routing";
@@ -37,6 +37,7 @@ function navigationFor(city: City) {
   return [
     item(null, cityBase, "Přehled", "Přehled", Home, "overview-navigation"),
     item("calendar", `${cityBase}/kalendar`, "Kalendář", "Termíny", CalendarDays, "calendar-navigation"),
+    item("places", `${cityBase}/mam-volno`, "Mám volno", "Mám volno", Clock3, "break-navigation"),
     item("watcher", `${cityBase}/hlidac`, "Hlídač", "Hlídač", Bell, "watcher-navigation"),
     item("chat", `${cityBase}/chat`, "Chat", "Chat", MessageCircle, "chat-navigation"),
     item("places", `${cityBase}/mista`, `Místa – ${cityName}`, "Místa", MapPinned, "places-navigation"),
@@ -164,7 +165,7 @@ function PreferenceAwareNavLink({ item, pathname, cityRoot, close, compact = fal
 
 function MobileMenu({ open, close, navigation, pathname, cityRoot, editionName, returnFocus, tourMode }: { open: boolean; close: () => void; navigation: ReturnType<typeof navigationFor>; pathname: string; cityRoot: string; editionName: string; returnFocus: () => HTMLElement | null; tourMode: boolean }) {
   const ref = useModalDialog<HTMLElement>(open && !tourMode, close);
-  const phoneExtraPaths = new Set([`${cityRoot}/chat`, `${cityRoot}/bydleni`, `${cityRoot}/hlidac`, `${cityRoot}/odpocinek`, `${cityRoot}/nastaveni`]);
+  const phoneExtraPaths = new Set([`${cityRoot}/mam-volno`, `${cityRoot}/chat`, `${cityRoot}/bydleni`, `${cityRoot}/hlidac`, `${cityRoot}/odpocinek`, `${cityRoot}/nastaveni`]);
   if (!open || typeof document === "undefined") return null;
   return createPortal(
     <div className={classNames("mobile-menu-layer", tourMode && "tutorial-menu-open")} data-modal-layer>
