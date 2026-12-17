@@ -47,10 +47,11 @@ export function findPlaceDuplicates(candidate: Omit<PlaceDuplicateInput,"id">, e
 }
 
 const dayCodes: Record<string,number> = { ne:0, po:1, út:2, ut:2, st:3, čt:4, ct:4, pá:5, pa:5, so:6 };
+const openingHoursFormatter = new Intl.DateTimeFormat("cs-CZ",{timeZone:"Europe/Prague",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 function minutes(value: string) { const match=value.match(/(\d{1,2})[:.]?(\d{2})?/); return match ? Number(match[1])*60+Number(match[2]||0) : null; }
 export function isPlaceOpenNow(hours: string | undefined, at = new Date()) {
   if (!hours) return false; const folded=normalizePlaceText(hours); if (/\b24\s*7\b/.test(folded) || folded.includes("nonstop")) return true;
-  const local = new Intl.DateTimeFormat("cs-CZ",{timeZone:"Europe/Prague",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(at);
+  const local = openingHoursFormatter.formatToParts(at);
   const day = dayCodes[normalizePlaceText(local.find((part)=>part.type==="weekday")?.value || "")]; const now=Number(local.find((part)=>part.type==="hour")?.value)*60+Number(local.find((part)=>part.type==="minute")?.value);
   if (!Number.isFinite(day) || !Number.isFinite(now)) return false;
   for (const segment of hours.split(/[;\n]/)) {

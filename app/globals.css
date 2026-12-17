@@ -221,6 +221,17 @@ button { color: inherit; }
 
 .hero-grid { display: grid; grid-template-columns: 1.15fr 1fr 1.15fr; gap: 14px; }
 .hero-grid-two-column { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.break-dashboard-entry { display: flex; align-items: center; gap: 13px; padding: 14px 17px; border: 1px solid var(--primary-soft); border-radius: 13px; background: var(--primary-ultra-soft); color: var(--text); }
+.break-dashboard-icon { flex: 0 0 43px; height: 43px; display: grid; place-items: center; border-radius: 11px; color: var(--link); background: var(--surface); }
+.break-dashboard-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.break-dashboard-copy strong { font-size: 15px; line-height: 1.3; }
+.break-dashboard-copy small { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
+.break-dashboard-action { display: inline-flex; gap: 5px; align-items: center; color: var(--link); font-size: 14px; font-weight: 750; flex-shrink: 0; }
+.break-dashboard-entry:hover { border-color: var(--primary); }
+@media (max-width: 450px) {
+  .break-dashboard-entry { gap: 10px; padding: 11px; flex-wrap: wrap; }
+  .break-dashboard-action { margin-left: 53px; }
+}
 .countdown-card, .next-card, .help-card, .dashboard-section, .filter-panel, .form-card, .legal-card, .map-shell, .result-card, .admin-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
 .countdown-card, .next-card, .help-card { min-height: 238px; padding: 22px; }
 .countdown-card { position: relative; overflow: hidden; background: var(--surface); }

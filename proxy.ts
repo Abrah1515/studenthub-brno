@@ -42,6 +42,7 @@ const removedAuthEndpoints = new Set(["/api/auth/google", "/api/auth/otp"]);
 const cityModuleByRoute = new Map<string, CityModule>([
   ["kalendar", "calendar"],
   ["mista", "places"],
+  ["mam-okno", "places"],
   ["komunita", "community"],
   ["partak", "buddy"],
   ["burza", "marketplace"],
