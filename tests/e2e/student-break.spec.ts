@@ -16,7 +16,7 @@ test("naplánuje okno od aktuální polohy a dovolí bezpečně sdílet společn
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: 49.2267, longitude: 16.5757, accuracy: 10 });
   await page.goto("/brno");
-  await page.locator(".break-dashboard-entry").click();
+  await page.getByRole("link", { name: "Máš mezi přednáškami okno?" }).click();
   await expect(page.getByRole("heading", { name: "Mám okno", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Použít moji polohu" }).click();
   await expect(page.getByText(/Poloha připravena/)).toBeVisible();
